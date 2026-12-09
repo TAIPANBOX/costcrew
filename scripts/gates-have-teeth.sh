@@ -6563,6 +6563,89 @@ run_case $'gateway export pass: the kept-estate sentence reworded is not a fault
 	$'so nothing replaced it.")' \
 	$'so it was left in place.")'
 
+# Invariant 116: an AI-desk anomaly's triage carries the gateway's own
+# signals, as counts wherever names may not go.
+run_case $'spend signals: an agent at exactly three times its own day is not flagged' \
+	fail \
+	./internal/finops \
+	$'^TestAnAgentJustUnderThreeTimesItsBaselineIsNotFlagged$' \
+	$'was not flagged' \
+	internal/finops/spend_signals.go \
+	$'\t\tif d.calls*SignalBaselineDays >= RunawayFactor*b.calls {' \
+	$'\t\tif d.calls*SignalBaselineDays > RunawayFactor*b.calls {'
+run_case $'spend signals: a move of exactly ten percent is not a change of price' \
+	fail \
+	./internal/finops \
+	$'^TestAPriceMoveUnderTenPercentIsNotFlagged$' \
+	$'move was not flagged' \
+	internal/finops/spend_signals.go \
+	$'\t\tif change >= PriceMoveBP || change <= -PriceMoveBP {' \
+	$'\t\tif change > PriceMoveBP || change < -PriceMoveBP {'
+run_case $'spend signals: blocked calls count as calls' \
+	fail \
+	./internal/finops \
+	$'^TestSignalsReadOnlyTheAnomalysTeamAndServiceAndLeaveBlockedCallsOut$' \
+	$'blocked calls' \
+	internal/finops/spend_signals.go \
+	$'\t\tif r.blocked {\n\t\t\tif onDay {' \
+	$'\t\tif false && r.blocked {\n\t\t\tif onDay {'
+run_case $'spend signals: other teams\' calls are read as the anomaly\'s' \
+	fail \
+	./internal/finops \
+	$'^TestSignalsReadOnlyTheAnomalysTeamAndServiceAndLeaveBlockedCallsOut$' \
+	$'the anomaly\'s team\'s 10' \
+	internal/finops/spend_signals.go \
+	$'AND COALESCE(team,\'\')=?' \
+	$'AND (COALESCE(team,\'\')=? OR 1)'
+run_case $'spend signals: a known key used from a new source is not named' \
+	fail \
+	./internal/finops \
+	$'^TestAKeyUsedFromANewSourceIsNamed$' \
+	$'want key-a from the intruder' \
+	internal/finops/spend_signals.go \
+	$'\t\tif !keySrcBase[k] {' \
+	$'\t\tif false && !keySrcBase[k] {'
+run_case $'spend signals: a key with no history reads as a known key from a new source' \
+	fail \
+	./internal/finops \
+	$'^TestAKeyNeverSeenBeforeIsNotAKeyFromANewSource$' \
+	$'a key with no history' \
+	internal/finops/spend_signals.go \
+	$'\t\tif !keysBase[k.key] {' \
+	$'\t\tif false && !keysBase[k.key] {'
+run_case $'spend signals: the packet names agents and keys under aggregates' \
+	fail \
+	./internal/deliver \
+	$'^TestUnderAggregatesTheSignalsAreCountsAlone$' \
+	$'the aggregates packet names' \
+	internal/deliver/packet.go \
+	$'\tif !ActivePolicy().Aggregates() {\n\t\tperDay :=' \
+	$'\tif true {\n\t\tperDay :='
+run_case $'spend signals: typryx\'s anomaly line carries no signals' \
+	fail \
+	./internal/typryx \
+	$'^TestAnAIAnomalysLineCarriesTheSignalCountsAndNoNames$' \
+	$'does not carry the gateway\'s signals' \
+	internal/typryx/typryx.go \
+	$'\t\tline += ". " + sig.Summary()' \
+	$'\t\tline += sig.Summary()[:0]'
+run_case $'spend signals: the gateway\'s key is not masked' \
+	fail \
+	./internal/deliver \
+	$'^TestNoRealIdentifierLeavesInMaskedOrAggregatesPackets$' \
+	$'fixture-credential-signal' \
+	internal/deliver/pseudonym.go \
+	$'\t{kindKey, "ai_calls", "key_id", ""},' \
+	$''
+run_case $'spend signals: the reading guide reworded is not a fault' \
+	pass \
+	./internal/deliver \
+	$'^TestAnAIAnomalysPacketCarriesTheGatewaysSignals$' \
+	$'' \
+	internal/deliver/packet.go \
+	$'They are evidence, not a finding.' \
+	$'They are evidence and decide nothing.'
+
 # The coverage-floor cases are not run_case mutations, take about a second,
 # and run once per teeth run: unsharded, or in shard 1.
 if [ -z "${TEETH_LIST:-}" ] && { [ -z "${TEETH_SHARD:-}" ] || [ "${TEETH_SHARD%%/*}" = 1 ]; }; then

@@ -182,6 +182,9 @@ func fill(st *store.Store) error {
 	if err := plantAI(db); err != nil {
 		return err
 	}
+	if err := plantSignals(db); err != nil {
+		return err
+	}
 	if err := plantCommitments(db); err != nil {
 		return err
 	}
@@ -270,6 +273,47 @@ func plantAI(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// plantSignals gives the first AI-desk anomaly the gateway's calls behind it
+// (invariant 116): 28 ordinary days of one agent and, on the anomaly's day, the
+// same agent far above them and its key used by another agent through another
+// door, so the triage packet carries the signals section and the gate sees an
+// agent and a key named in it.
+func plantSignals(db *sql.DB) error {
+	var id, team, service, day string
+	err := db.QueryRow(`SELECT id, COALESCE(team,''), service, day FROM anomalies
+		WHERE source='ai' AND service LIKE '% API' ORDER BY id LIMIT 1`).Scan(&id, &team, &service, &day)
+	if err != nil {
+		return fmt.Errorf("the fixture has no AI-desk anomaly to hang the gateway's signals on: %w", err)
+	}
+	d0, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return err
+	}
+	provider := strings.TrimSuffix(service, " API")
+	row := 0
+	ins := func(d, agent, door string, n int) error {
+		for i := 0; i < n; i++ {
+			row++
+			if _, err := db.Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,team,agent,run_id,provider,model,
+				tokens_in,tokens_out,billed_microusd,blocked,basis,key_id,door)
+				VALUES('planted-signals',?,?,?,?,?,'run-signal-01',?,'claude-haiku-4-5',1000,200,500,0,'settled',
+				'fixture-credential-signal',?)`, row, d+"T10:00:00Z", d, team, agent, provider, door); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i := 28; i >= 1; i-- {
+		if err := ins(d0.AddDate(0, 0, -i).Format("2006-01-02"), "agent://taipanbox.dev/costcrew/signal-runner", "bedrock", 2); err != nil {
+			return err
+		}
+	}
+	if err := ins(day, "agent://taipanbox.dev/costcrew/signal-runner", "bedrock", 40); err != nil {
+		return err
+	}
+	return ins(day, "agent://taipanbox.dev/costcrew/signal-intruder", "openai-wire", 5)
 }
 
 func plantUnits(db *sql.DB) error {

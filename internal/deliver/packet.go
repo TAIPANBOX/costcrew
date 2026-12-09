@@ -88,6 +88,9 @@ func Packet(db *sql.DB, t crew.Task, a crew.Analyst, hideDriver bool) string {
 			if s := lastExplanationSection(db, an); s != "" {
 				sections = append(sections, s)
 			}
+			if s := spendSignalsSection(db, an); s != "" {
+				sections = append(sections, s)
+			}
 			// Invariant 76. Never in a bench's hiding packet: the hint was
 			// asked with the change registry in its state, so it can carry
 			// the very driver the bench hides.
@@ -1580,5 +1583,59 @@ func commitmentsSection(db *sql.DB) string {
 		}
 	}
 
+	return b.String()
+}
+
+// ------------------------------------------------- the gateway's signals
+
+// spendSignalsSection is the gateway's own evidence for an AI-desk anomaly
+// (invariant 116): what the calls behind the day did differently from the 28
+// days before, so the analyst can tell a runaway agent from a change of price,
+// a misconfiguration and a key used from a new source. Empty for any other
+// desk, and for a day the gateway recorded nothing on.
+//
+// Under -prompt-data aggregates it is the counts alone (Summary), which name
+// no agent, key, model, team or door; under masked the packet's own mask
+// covers the names, as for every other section.
+func spendSignalsSection(db *sql.DB, an anomaly.Anomaly) string {
+	s, ok, err := finops.SignalsFor(db, an)
+	if err != nil || !ok {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The gateway's signals for this anomaly (its calls on %s against the %d days before)\n",
+		s.Day, s.BaselineDays)
+	b.WriteString(s.Summary() + "\n")
+	if !ActivePolicy().Aggregates() {
+		perDay := func(n int64) float64 { return float64(n) / float64(s.BaselineDays) }
+		if len(s.AgentsAboveBaseline) > 0 {
+			fmt.Fprintf(&b, "agents far above their own baseline (%dx their average day or more):\n", finops.RunawayFactor)
+			for _, a := range s.AgentsAboveBaseline {
+				fmt.Fprintf(&b, "  - %s: %d calls against %.1f a day, spend %s against %s over the baseline\n",
+					a.Agent, a.Calls, perDay(a.BaselineCalls), money.Micros(a.SpendMicros), money.Micros(a.BaselineSpendMicros))
+			}
+		}
+		if len(s.NewAgents) > 0 {
+			fmt.Fprintf(&b, "agents new on the day: %s\n", strings.Join(s.NewAgents, ", "))
+		}
+		for _, p := range s.PriceMoves {
+			fmt.Fprintf(&b, "unit price of %s: %s USD per million tokens against %s (%+.1f%%)\n", p.Model,
+				money.Micros(p.MicrosPerM), money.Micros(p.BaselineMicrosPerM), float64(p.ChangeBP)/100)
+		}
+		if len(s.NewModels) > 0 {
+			fmt.Fprintf(&b, "models new on the day: %s\n", strings.Join(s.NewModels, ", "))
+		}
+		for _, k := range s.KeysFromNewSource {
+			fmt.Fprintf(&b, "key %s used by %s through the %s door, %d calls: never from that agent and door in the baseline\n",
+				k.Key, k.Agent, k.Door, k.Calls)
+		}
+		if len(s.NewKeys) > 0 {
+			fmt.Fprintf(&b, "keys new on the day: %s\n", strings.Join(s.NewKeys, ", "))
+		}
+	}
+	b.WriteString("How to read them: runaway_agent is an agent far above its own baseline at an unchanged price; " +
+		"price_change is flat volume at another unit price; misconfiguration is a new model, far more tokens per " +
+		"call, or calls the gateway refused; a known key used from a new source, with identity findings beside " +
+		"it, is a credential used by someone it was not issued to. They are evidence, not a finding.\n")
 	return b.String()
 }

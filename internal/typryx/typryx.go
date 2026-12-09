@@ -37,6 +37,7 @@ import (
 	"github.com/TAIPANBOX/costcrew/internal/anomaly"
 	"github.com/TAIPANBOX/costcrew/internal/deliver"
 	"github.com/TAIPANBOX/costcrew/internal/estate"
+	"github.com/TAIPANBOX/costcrew/internal/finops"
 )
 
 // Template is the one typryx template this console asks.
@@ -146,6 +147,11 @@ func State(db *sql.DB, a anomaly.Anomaly) map[string]string {
 		line = fmt.Sprintf("desk %s, day %s: daily spend moved %s, %s against a baseline of %s "+
 			"(excess %s, %.1f robust deviations)",
 			a.Source, a.Day, a.Direction, a.Amount, a.Baseline, a.Excess, a.Z)
+	}
+	// Invariant 116: the template reads this field, so an AI-desk anomaly
+	// carries the gateway's signals here, as counts that name nobody.
+	if sig, ok, err := finops.SignalsFor(db, a); err == nil && ok {
+		line += ". " + sig.Summary()
 	}
 	st := map[string]string{
 		"anomaly":        line,
