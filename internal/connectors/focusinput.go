@@ -25,6 +25,8 @@ type FocusInput struct {
 	// Main is the main gateway's export folder (the connector's path), and
 	// OpenAI the OpenAI-wire door's (OpenAIPathInput, invariant 102).
 	Main, OpenAI string
+	// Bedrock is the Bedrock door's (BedrockPathInput, invariant 115).
+	Bedrock string
 	// Every is how often the folders are read again; zero reads them once, at
 	// start.
 	Every time.Duration
@@ -37,8 +39,9 @@ type FocusInput struct {
 
 // The environment twins of -focus-dir and -focus-dir-openai.
 const (
-	FocusDirEnv       = "COSTCREW_FOCUS_DIR"
-	FocusDirOpenAIEnv = "COSTCREW_FOCUS_DIR_OPENAI"
+	FocusDirEnv        = "COSTCREW_FOCUS_DIR"
+	FocusDirOpenAIEnv  = "COSTCREW_FOCUS_DIR_OPENAI"
+	FocusDirBedrockEnv = "COSTCREW_FOCUS_DIR_BEDROCK"
 )
 
 // DefaultFocusEvery is -focus-every's default, and MinFocusEvery the
@@ -59,6 +62,9 @@ func FocusDirEnvDefault() string { return strings.TrimSpace(os.Getenv(FocusDirEn
 // FocusDirOpenAIEnvDefault is -focus-dir-openai's default.
 func FocusDirOpenAIEnvDefault() string { return strings.TrimSpace(os.Getenv(FocusDirOpenAIEnv)) }
 
+// FocusDirBedrockEnvDefault is -focus-dir-bedrock's default.
+func FocusDirBedrockEnvDefault() string { return strings.TrimSpace(os.Getenv(FocusDirBedrockEnv)) }
+
 // On says whether the command line set the input at all.
 func (f FocusInput) On() bool { return f.Main != "" }
 
@@ -68,15 +74,20 @@ func (f FocusInput) On() bool { return f.Main != "" }
 // gateway may not have exported yet); the OpenAI-wire door's folder needs the
 // main one and must not be it; the interval is zero or at least a minute.
 func CheckFocusInput(f FocusInput) (FocusInput, error) {
-	f.Main, f.OpenAI = strings.TrimSpace(f.Main), strings.TrimSpace(f.OpenAI)
+	f.Main, f.OpenAI, f.Bedrock = strings.TrimSpace(f.Main), strings.TrimSpace(f.OpenAI), strings.TrimSpace(f.Bedrock)
 	if f.Main == "" {
 		if f.OpenAI != "" {
 			return f, fmt.Errorf("-focus-dir-openai names the OpenAI-wire door's export folder and needs " +
 				"-focus-dir, the main gateway's, beside it")
 		}
+		if f.Bedrock != "" {
+			return f, fmt.Errorf("-focus-dir-bedrock names the Bedrock door's export folder and needs " +
+				"-focus-dir, the main gateway's, beside it")
+		}
 		return f, nil
 	}
-	for _, d := range []struct{ flag, dir string }{{"-focus-dir", f.Main}, {"-focus-dir-openai", f.OpenAI}} {
+	for _, d := range []struct{ flag, dir string }{{"-focus-dir", f.Main}, {"-focus-dir-openai", f.OpenAI},
+		{"-focus-dir-bedrock", f.Bedrock}} {
 		flag, dir := d.flag, d.dir
 		if dir == "" {
 			continue
@@ -93,6 +104,14 @@ func CheckFocusInput(f FocusInput) (FocusInput, error) {
 		return f, fmt.Errorf("-focus-dir-openai is the same folder as -focus-dir; each door writes its " +
 			"own export, and one folder read as both would name every call twice")
 	}
+	if f.Bedrock != "" && sameFolder(f.Main, f.Bedrock) {
+		return f, fmt.Errorf("-focus-dir-bedrock is the same folder as -focus-dir; each door writes its " +
+			"own export, and one folder read as both would name every call twice")
+	}
+	if f.Bedrock != "" && f.OpenAI != "" && sameFolder(f.OpenAI, f.Bedrock) {
+		return f, fmt.Errorf("-focus-dir-bedrock is the same folder as -focus-dir-openai; each door writes its " +
+			"own export, and one folder read as both would name every call twice")
+	}
 	if f.Every < 0 || (f.Every > 0 && f.Every < MinFocusEvery) {
 		return f, fmt.Errorf("-focus-every is %s; it is 0 (read once, at start) or at least %s, "+
 			"because every import reads the whole folder", f.Every, MinFocusEvery)
@@ -104,7 +123,8 @@ func CheckFocusInput(f FocusInput) (FocusInput, error) {
 // place of whatever was saved on its page: the launcher's configuration is
 // the one a restart comes back to.
 func ApplyFocusInput(db *sql.DB, f FocusInput) error {
-	return Save(db, "tokenfuse-focus", map[string]string{"path": f.Main, OpenAIPathInput: f.OpenAI})
+	return Save(db, "tokenfuse-focus", map[string]string{"path": f.Main, OpenAIPathInput: f.OpenAI,
+		BedrockPathInput: f.Bedrock})
 }
 
 // ImportFocus reads the folders once, as the command line's import, and

@@ -110,7 +110,7 @@ func TestAnUnreadableSecondFolderIsNamedAsTheDoors(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "the OpenAI-wire door's folder: ") {
 		t.Errorf("a missing second folder is not named as the door's: %v", err)
 	}
-	if c, ok := Get("tokenfuse-focus"); !ok || len(c.Inputs) != 2 || c.Inputs[1].Name != OpenAIPathInput || !c.Inputs[1].Optional {
+	if c, ok := Get("tokenfuse-focus"); !ok || len(c.Inputs) < 2 || c.Inputs[1].Name != OpenAIPathInput || !c.Inputs[1].Optional {
 		t.Errorf("the connector does not offer the OpenAI-wire door's folder as an optional input: %+v", c.Inputs)
 	}
 }

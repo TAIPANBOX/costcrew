@@ -1,0 +1,55 @@
+{{define "content"}}
+<header class="page">
+  <h1>The gateway's journal against the AWS bill</h1>
+  <p>What the gateway recorded for the doors that reach AWS, per agent, model and region, beside what AWS billed for the same in its CUR 2.0 export. The gateway knows the agent of every call; the bill knows only the IAM principal, so its agent comes from the caller's agent tag or, without one, from the caller's role. Money the bill holds that no door recorded is a row of its own, and so is money the bill has not reached yet. The gap is its own column and its own line, and a matched row still prints it.</p>
+  <p class="note"><a href="/reconciliation">the provider reconciliation</a> · <a href="/connectors/aws-cur2">the AWS CUR 2.0 connector</a> · <a href="/connectors/tokenfuse-focus">the gateway's export</a></p>
+</header>
+
+{{if .Rec.Empty}}
+<div class="panel"><p class="empty">Nothing to reconcile{{if .Rec.From}} between {{.Rec.From}} and {{.Rec.To}}{{end}}: neither the bill nor the journal of the doors {{.Doors}} has been imported. Import the bill on <a href="/connectors/aws-cur2">the AWS CUR 2.0 connector</a> and the gateway's export on <a href="/connectors/tokenfuse-focus">TokenFuse FOCUS export</a>.</p></div>
+{{else}}
+<div class="tiles">
+  <div class="tile"><div class="k">Journal</div><div class="v">{{.Gateway}}</div><div class="s">USD, unblocked calls, {{.Rec.From}} to {{.Rec.To}}</div></div>
+  <div class="tile"><div class="k">Bill</div><div class="v">{{.Bill}}</div><div class="s">USD, usage lines</div></div>
+  <div class="tile"><div class="k">Gap</div><div class="v {{if ne .Rec.GapMicros 0}}up{{end}}">{{.Gap}}</div><div class="s">journal minus bill, every row included, leaving out the {{.NotYetBilled}} USD of calls after the bill's last hour</div></div>
+  <div class="tile"><div class="k">Bill lag</div><div class="v">{{.Lag}} h</div><div class="s">{{if .Rec.BillCoveredThrough}}the bill covers through {{.Rec.BillCoveredThrough}}{{else}}no bill read yet{{end}}{{if .Rec.GatewayLatest}}; the journal's latest call {{.Rec.GatewayLatest}}{{end}}</div></div>
+</div>
+
+<div class="panel">
+  <div class="body">
+    <p class="note">Doors reconciled: {{.Doors}}. A door with no region stated is not matched to the bill's regions by a guess.{{if .Other}} The bill's other lines, kept apart from usage: {{.Other}} USD.{{end}}</p>
+    <p class="note">Matched means the gap is within the larger of {{.Rec.ToleranceCents}} cent{{if ne .Rec.ToleranceCents 1}}s{{end}} and {{.Rec.ToleranceBP}} basis points of the bill's figure. Gateway under means AWS billed more than the journal recorded; gateway over the reverse. Calls after the last hour the bill's usage covers are not in the bill yet: they are shown under the journal and left out of the gap and the status, and a row with only such calls is not billed yet. The bill is a day per usage type, never per request, so an agent is matched over the window, not call by call.</p>
+    <p class="note">{{.Matched}} matched, {{.Under}} gateway under, {{.Over}} gateway over, {{.NotYet}} not billed yet. <a href="{{.CSV}}">Download as CSV</a></p>
+  </div>
+  <div class="scroll">
+  <table>
+    <thead><tr>
+      <th>Agent</th><th class="tight">Found by</th><th class="tight">Doors</th><th>Model</th><th class="tight">Region</th>
+      <th class="num">Journal</th><th class="num">Bill</th><th class="num">Gap</th><th class="tight">Status</th>
+      <th class="num">Bill lag</th>
+    </tr></thead>
+    <tbody>{{range .Rows}}
+      <tr>
+        <td>{{.Agent}}</td>
+        <td class="tight">{{if .Basis}}{{.Basis}}{{else}}<span class="note">not in the bill</span>{{end}}</td>
+        <td class="tight">{{if .Doors}}{{.Doors}}{{else}}<span class="note">no door</span>{{end}}</td>
+        <td>{{.Model}}</td>
+        <td class="tight">{{if .Region}}{{.Region}}{{else}}<span class="note">not stated</span>{{end}}</td>
+        <td class="num">{{.Gateway}}{{if .NotYet}}<span class="sub">of which {{.NotYet}} after the bill's last hour: not in the bill yet, left out of the gap</span>{{end}}{{if .Fallback}}<span class="sub">of which {{.Fallback}} priced at the gateway's fallback rate: an estimate, not a bill</span>{{end}}</td>
+        <td class="num">{{.Bill}}</td>
+        <td class="num">{{.Gap}}</td>
+        <td class="tight"><span class="chip {{.Chip}}">{{.Status}}</span></td>
+        <td class="num">{{.Lag}} h</td>
+      </tr>
+    {{end}}
+      <tr>
+        <td><strong>total</strong></td><td></td><td></td><td>{{.Rec.From}} to {{.Rec.To}}</td><td></td>
+        <td class="num"><strong>{{.Gateway}}</strong></td><td class="num"><strong>{{.Bill}}</strong></td>
+        <td class="num"><strong>{{.Gap}}</strong></td><td></td><td class="num">{{.Lag}} h</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+{{end}}
+{{end}}

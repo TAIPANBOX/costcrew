@@ -232,6 +232,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /rightsizing", s.rightsizing)
 	s.mux.HandleFunc("GET /reconciliation", s.reconciliation)
 	s.mux.HandleFunc("GET /export/reconciliation.csv", s.exportReconciliation)
+	s.mux.HandleFunc("GET /reconciliation/aws", s.awsReconciliation)
+	s.mux.HandleFunc("GET /export/reconciliation-aws.csv", s.exportAWSReconciliation)
 	s.mux.HandleFunc("GET /engines", s.engines)
 	s.mux.HandleFunc("GET /accounts", s.accounts)
 	s.mux.HandleFunc("POST /accounts/create", s.accountAction("create"))
