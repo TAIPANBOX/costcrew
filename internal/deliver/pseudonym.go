@@ -60,6 +60,7 @@ const (
 	kindProduct    kindName = "product"
 	kindModel      kindName = "model"
 	kindRun        kindName = "run"
+	kindKey        kindName = "key"
 	kindHost       kindName = "host"
 )
 
@@ -254,6 +255,9 @@ var sources = []source{
 	{kindProduct, "licences", "product", ""},
 	{kindModel, "ai_calls", "model", ""}, {kindModel, "charges", "model", ""},
 	{kindRun, "ai_calls", "run_id", ""}, {kindRun, "ai_calls", "parent_run_id", ""},
+	// The gateway's credential a call came on (invariant 116 prints it, on a
+	// key used from a new source).
+	{kindKey, "ai_calls", "key_id", ""},
 }
 
 // collect reads every name the installation holds, in priority order, and

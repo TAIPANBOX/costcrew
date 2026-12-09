@@ -95,6 +95,9 @@ func PacketAt(db *sql.DB, t crew.Task, a crew.Analyst, hideDriver bool, now time
 			if s := lastExplanationSection(db, an); s != "" {
 				sections = append(sections, s)
 			}
+			if s := spendSignalsSection(db, an); s != "" {
+				sections = append(sections, s)
+			}
 			// Invariant 76. Never in a bench's hiding packet: the hint was
 			// asked with the change registry in its state, so it can carry
 			// the very driver the bench hides.
@@ -1588,4 +1591,98 @@ func commitmentsSection(db *sql.DB) string {
 	}
 
 	return b.String()
+}
+
+// ------------------------------------------------- the gateway's signals
+
+// spendSignalsSection is the gateway's own evidence for an AI-desk anomaly
+// (invariant 116): what the calls behind the day did differently from the 28
+// days before, so the analyst can tell a runaway agent from a change of price,
+// a misconfiguration and a key used from a new source. Empty for any other
+// desk, and for a day the gateway recorded nothing on.
+//
+// Under -prompt-data aggregates it is the counts alone (Summary), which name
+// no agent, key, model, team or door; under masked the packet's own mask
+// covers the names, as for every other section.
+func spendSignalsSection(db *sql.DB, an anomaly.Anomaly) string {
+	s, ok, err := finops.SignalsFor(db, an)
+	if err != nil || !ok {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The gateway's signals for this anomaly (its calls on %s against the %d days before)\n",
+		s.Day, s.BaselineDays)
+	b.WriteString(s.Summary() + "\n")
+	if !ActivePolicy().Aggregates() {
+		max := finops.SignalListMax
+		more := func(n int) {
+			if n > max {
+				fmt.Fprintf(&b, "  and %d more\n", n-max)
+			}
+		}
+		if len(s.AgentsAboveBaseline) > 0 {
+			fmt.Fprintf(&b, "agents far above their own baseline (%dx their average day or more, %d calls at least):\n",
+				finops.RunawayFactor, finops.RunawayMinCalls)
+			for i, a := range s.AgentsAboveBaseline {
+				if i == max {
+					break
+				}
+				fmt.Fprintf(&b, "  - %s: %d calls against %.1f a day over the %d days it existed, spend %s against %s over them\n",
+					a.Agent, a.Calls, float64(a.BaselineCalls)/float64(a.ActiveDays), a.ActiveDays,
+					money.Micros(a.SpendMicros), money.Micros(a.BaselineSpendMicros))
+			}
+			more(len(s.AgentsAboveBaseline))
+		}
+		if len(s.NewAgents) > 0 {
+			b.WriteString("agents new on the day:\n")
+			for i, a := range s.NewAgents {
+				if i == max {
+					break
+				}
+				fmt.Fprintf(&b, "  - %s: %d calls, spend %s\n", a.Agent, a.Calls, money.Micros(a.SpendMicros))
+			}
+			more(len(s.NewAgents))
+		}
+		for i, p := range s.PriceMoves {
+			if i == max {
+				more(len(s.PriceMoves))
+				break
+			}
+			if p.FromZero {
+				fmt.Fprintf(&b, "unit price of %s: %s USD per million tokens against nothing in the baseline\n",
+					p.Model, money.Micros(p.MicrosPerM))
+				continue
+			}
+			fmt.Fprintf(&b, "unit price of %s: %s USD per million tokens against %s (%+.1f%%), at the same output share\n", p.Model,
+				money.Micros(p.MicrosPerM), money.Micros(p.BaselineMicrosPerM), float64(p.ChangeBP)/100)
+		}
+		if len(s.NewModels) > 0 {
+			fmt.Fprintf(&b, "models new on the day: %s\n", joinBounded(s.NewModels, max))
+		}
+		for i, k := range s.KeysFromNewSource {
+			if i == max {
+				more(len(s.KeysFromNewSource))
+				break
+			}
+			fmt.Fprintf(&b, "key %s used by %s through the %s door, %d calls (%d refused): never from that agent and door in the baseline\n",
+				k.Key, k.Agent, k.Door, k.Calls, k.Blocked)
+		}
+		if len(s.NewKeys) > 0 {
+			fmt.Fprintf(&b, "keys new on the day: %s\n", joinBounded(s.NewKeys, max))
+		}
+	}
+	b.WriteString("How to read them: runaway_agent is an agent far above its own baseline at an unchanged price, " +
+		"or an agent new on the day with a large number of calls; " +
+		"price_change is flat volume at another unit price at the same output share; misconfiguration is a new model, far more tokens per " +
+		"call, or calls the gateway refused; a known key used from a new source, with identity findings beside " +
+		"it, is a credential used by someone it was not issued to. They are evidence, not a finding.\n")
+	return b.String()
+}
+
+// joinBounded joins at most max names and counts the rest.
+func joinBounded(names []string, max int) string {
+	if len(names) <= max {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:max], ", ") + fmt.Sprintf(" and %d more", len(names)-max)
 }

@@ -187,7 +187,7 @@ var sectionHeaders = []string{
 	"The desk's month", "Forecasting (", "The AI desk's month",
 	"Unit economics, cost per outcome", "The provider's own budget recommendation",
 	"The close pack", "Customer units", "What you posted on this desk before",
-	"A typed hint (a suggestion, not a finding)",
+	"A typed hint (a suggestion, not a finding)", "The gateway's signals for this anomaly",
 }
 
 func headersIn(ps []builtPacket) map[string]bool {
