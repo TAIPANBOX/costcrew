@@ -5,6 +5,7 @@ package deliver
 
 import (
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/TAIPANBOX/costcrew/internal/anomaly"
 	"github.com/TAIPANBOX/costcrew/internal/connectors"
 	"github.com/TAIPANBOX/costcrew/internal/crew"
+	"github.com/TAIPANBOX/costcrew/internal/finops"
 	"github.com/TAIPANBOX/costcrew/internal/money"
 )
 
@@ -102,5 +104,28 @@ func TestACloudAnomalysPacketCarriesNoGatewaySignals(t *testing.T) {
 	_, _, packet, _ := hintPacketFixture(t)
 	if got := packet(false); strings.Contains(got, "The gateway's signals") {
 		t.Errorf("a cloud anomaly's packet carries the gateway's signals:\n%s", got)
+	}
+}
+
+func TestThePacketsSignalListsAreBoundedAndANewAgentCarriesItsVolume(t *testing.T) {
+	db, packet := signalsPacket(t)
+	for i := 0; i < 25; i++ {
+		agent := fmt.Sprintf("agent://lab.example/costcrew/new-%02d", i)
+		if _, err := db.Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,team,agent,run_id,provider,model,
+			tokens_in,tokens_out,billed_microusd,blocked,basis,key_id,door)
+			VALUES('n',?,'2026-12-10T11:00:00Z','2026-12-10','lab',?,'r','AWS','amazon.nova-2-lite-v1:0',1000,200,500,0,'settled',?,'bedrock')`,
+			i+1, agent, fmt.Sprintf("key-n%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := packet()
+	if !strings.Contains(got, "  and 16 more\n") { // 25 and the intruder
+		t.Errorf("26 new agents are not bounded to %d with the rest counted:\n%s", finops.SignalListMax, got)
+	}
+	if !strings.Contains(got, "keys new on the day: ") || !strings.Contains(got, " and 15 more\n") {
+		t.Errorf("25 new keys are not bounded:\n%s", got)
+	}
+	if !strings.Contains(got, "agent://lab.example/costcrew/new-00: 1 calls, spend") {
+		t.Errorf("a new agent's line does not carry its calls and spend:\n%s", got)
 	}
 }

@@ -27,6 +27,8 @@ type sigCall struct {
 	day, agent, model, key, door, team, identity string
 	in, out, micros                              int64
 	blocked                                      bool
+	fallback                                     bool // priced at the gateway's fallback rate
+	noKeyColumn                                  bool // from an export written before x_key_id
 }
 
 // signalsDB is 28 ordinary days: runner-a, ten calls a day on nova through the
@@ -54,11 +56,19 @@ func signalsDB(t *testing.T, day []sigCall) *sql.DB {
 		if c.blocked {
 			blocked = 1
 		}
+		basis := "known"
+		if c.fallback {
+			basis = "fallback"
+		}
+		var key any = c.key
+		if c.noKeyColumn {
+			key = nil
+		}
 		if _, err := db.Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,team,agent,run_id,provider,model,
-			tokens_in,tokens_out,billed_microusd,blocked,basis,key_id,door,identity_reason)
-			VALUES('s',?,?,?,?,?,'r','AWS',?,?,?,?,?,'settled',?,?,?)`,
+			tokens_in,tokens_out,billed_microusd,blocked,basis,key_id,door,identity_reason,price_basis)
+			VALUES('s',?,?,?,?,?,'r','AWS',?,?,?,?,?,'settled',?,?,?,?)`,
 			i+1, c.day+"T10:00:00Z", c.day, c.team, c.agent, c.model, c.in, c.out, c.micros, blocked,
-			c.key, c.door, c.identity); err != nil {
+			key, c.door, c.identity, basis); err != nil {
 			t.Fatal(err)
 		}
 	}

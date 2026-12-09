@@ -6571,8 +6571,8 @@ run_case $'spend signals: an agent at exactly three times its own day is not fla
 	$'^TestAnAgentJustUnderThreeTimesItsBaselineIsNotFlagged$' \
 	$'was not flagged' \
 	internal/finops/spend_signals.go \
-	$'\t\tif d.calls*SignalBaselineDays >= RunawayFactor*b.calls {' \
-	$'\t\tif d.calls*SignalBaselineDays > RunawayFactor*b.calls {'
+	$'\t\tif d.calls >= RunawayMinCalls && d.calls*int64(active) >= RunawayFactor*b.calls {' \
+	$'\t\tif d.calls >= RunawayMinCalls && d.calls*int64(active) > RunawayFactor*b.calls {'
 run_case $'spend signals: a move of exactly ten percent is not a change of price' \
 	fail \
 	./internal/finops \
@@ -6587,8 +6587,8 @@ run_case $'spend signals: blocked calls count as calls' \
 	$'^TestSignalsReadOnlyTheAnomalysTeamAndServiceAndLeaveBlockedCallsOut$' \
 	$'blocked calls' \
 	internal/finops/spend_signals.go \
-	$'\t\tif r.blocked {\n\t\t\tif onDay {' \
-	$'\t\tif false && r.blocked {\n\t\t\tif onDay {'
+	$'\t\tcase g.blocked:\n' \
+	$'\t\tcase false && g.blocked:\n'
 run_case $'spend signals: other teams\' calls are read as the anomaly\'s' \
 	fail \
 	./internal/finops \
@@ -6603,24 +6603,24 @@ run_case $'spend signals: a known key used from a new source is not named' \
 	$'^TestAKeyUsedFromANewSourceIsNamed$' \
 	$'want key-a from the intruder' \
 	internal/finops/spend_signals.go \
-	$'\t\tif !keySrcBase[k] {' \
-	$'\t\tif false && !keySrcBase[k] {'
+	$'\t\tif !keyDoors[k.key][k.door] || (!agents[k.agent] && len(agents) == 1) {' \
+	$'\t\tif false && (!keyDoors[k.key][k.door] || (!agents[k.agent] && len(agents) == 1)) {'
 run_case $'spend signals: a key with no history reads as a known key from a new source' \
 	fail \
 	./internal/finops \
 	$'^TestAKeyNeverSeenBeforeIsNotAKeyFromANewSource$' \
 	$'a key with no history' \
 	internal/finops/spend_signals.go \
-	$'\t\tif !keysBase[k.key] {' \
-	$'\t\tif false && !keysBase[k.key] {'
+	$'\t\tagents, known := keyAgents[k.key]\n\t\tif !known {' \
+	$'\t\tagents, known := keyAgents[k.key]\n\t\tif !known && false {'
 run_case $'spend signals: the packet names agents and keys under aggregates' \
 	fail \
 	./internal/deliver \
 	$'^TestUnderAggregatesTheSignalsAreCountsAlone$' \
 	$'the aggregates packet names' \
 	internal/deliver/packet.go \
-	$'\tif !ActivePolicy().Aggregates() {\n\t\tperDay :=' \
-	$'\tif true {\n\t\tperDay :='
+	$'\tif !ActivePolicy().Aggregates() {\n\t\tmax := finops.SignalListMax' \
+	$'\tif true {\n\t\tmax := finops.SignalListMax'
 run_case $'spend signals: typryx\'s anomaly line carries no signals' \
 	fail \
 	./internal/typryx \
@@ -6637,6 +6637,94 @@ run_case $'spend signals: the gateway\'s key is not masked' \
 	internal/deliver/pseudonym.go \
 	$'\t{kindKey, "ai_calls", "key_id", ""},' \
 	$''
+run_case $'spend signals: a new agent on a crew key reads as a stolen key' \
+	fail \
+	./internal/finops \
+	$'^TestANewAgentOnAKeyTheCrewAlreadySharesIsNotAKeyFromANewSource$' \
+	$'read as a stolen key' \
+	internal/finops/spend_signals.go \
+	$'(!agents[k.agent] && len(agents) == 1)' \
+	$'(!agents[k.agent])'
+run_case $'spend signals: a recent agent is judged on twenty-eight days' \
+	fail \
+	./internal/finops \
+	$'^TestAnAgentHiredThreeDaysAgoAtAnEvenPaceIsNotARunaway$' \
+	$'read as a runaway' \
+	internal/finops/spend_signals.go \
+	$'\t\t\tif n := int(day.Sub(f).Hours() / 24); n >= 1 && n < active {' \
+	$'\t\t\tif n := int(day.Sub(f).Hours() / 24); false && n >= 1 && n < active {'
+run_case $'spend signals: no floor of calls for a runaway' \
+	fail \
+	./internal/finops \
+	$'^TestOneCallTodayAfterOneCallAMonthAgoIsNotARunaway$' \
+	$'read as a runaway' \
+	internal/finops/spend_signals.go \
+	$'\t\tif d.calls >= RunawayMinCalls && d.calls*int64(active)' \
+	$'\t\tif d.calls >= 0 && d.calls*int64(active)'
+run_case $'spend signals: fallback-priced calls counted in the series' \
+	fail \
+	./internal/finops \
+	$'^TestFallbackPricedCallsAreLeftOutAsTheSeriesLeavesThemOut$' \
+	$'the fallback-priced 200 apart' \
+	internal/finops/spend_signals.go \
+	$'\t\tif g.fallback {\n\t\t\tif g.onDay {\n\t\t\t\ts.FallbackCalls += g.calls\n\t\t\t}\n\t\t\tcontinue\n\t\t}' \
+	$'\t\tif g.fallback && g.onDay {\n\t\t\ts.FallbackCalls += g.calls\n\t\t}'
+run_case $'spend signals: a new agent carries no volume' \
+	fail \
+	./internal/finops \
+	$'^TestANewAgentInALoopCarriesItsVolume$' \
+	$'with its 400 calls' \
+	internal/finops/spend_signals.go \
+	$'AgentSignal{Agent: agent, Calls: d.calls, SpendMicros: d.micros}' \
+	$'AgentSignal{Agent: agent}'
+run_case $'spend signals: longer answers read as a change of price' \
+	fail \
+	./internal/finops \
+	$'^TestLongerAnswersAtTheSamePriceAreNotAChangeOfPrice$' \
+	$'read as a change of price' \
+	internal/finops/spend_signals.go \
+	$'\t\tif shareDay-shareBase > OutputShareBP || shareBase-shareDay > OutputShareBP {' \
+	$'\t\tif false && (shareDay-shareBase > OutputShareBP || shareBase-shareDay > OutputShareBP) {'
+run_case $'spend signals: a model that was free is skipped' \
+	fail \
+	./internal/finops \
+	$'^TestAModelThatWasFreeAndNowCostsIsAChangeOfPrice$' \
+	$'is not a price move' \
+	internal/finops/spend_signals.go \
+	$'\t\t\tif now > 0 {' \
+	$'\t\t\tif false {'
+run_case $'spend signals: a refused call is not read for keys' \
+	fail \
+	./internal/finops \
+	$'^TestABlockedCallOnAKnownKeyFromANewSourceIsNamed$' \
+	$'all blocked' \
+	internal/finops/spend_signals.go \
+	$'\t\tif g.keyKnown && g.key != "" {\n\t\t\tif g.onDay {' \
+	$'\t\tif g.keyKnown && g.key != "" && !g.blocked {\n\t\t\tif g.onDay {'
+run_case $'spend signals: a keyless baseline makes every key new' \
+	fail \
+	./internal/finops \
+	$'^TestABaselineFromAnExportWithoutKeysNamesNoKeyAsNew$' \
+	$'export without keys read as new' \
+	internal/finops/spend_signals.go \
+	$'\t\t\tkeyless = keyless || agentsKeyless[a]' \
+	$'\t\t\tkeyless = keyless || false && agentsKeyless[a]'
+run_case $'spend signals: the summary gives every price move' \
+	fail \
+	./internal/finops \
+	$'^TestTheSignalListsAreBounded$' \
+	$'the rest counted' \
+	internal/finops/spend_signals.go \
+	$'\t\tif i == SignalListMax {\n\t\t\tmoves' \
+	$'\t\tif i == -1 {\n\t\t\tmoves'
+run_case $'spend signals: the packet lists every new agent' \
+	fail \
+	./internal/deliver \
+	$'^TestThePacketsSignalListsAreBoundedAndANewAgentCarriesItsVolume$' \
+	$'are not bounded' \
+	internal/deliver/packet.go \
+	$'\t\tmax := finops.SignalListMax\n' \
+	$'\t\tmax := 1 << 20\n'
 run_case $'spend signals: the reading guide reworded is not a fault' \
 	pass \
 	./internal/deliver \

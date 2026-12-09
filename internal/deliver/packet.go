@@ -1607,35 +1607,75 @@ func spendSignalsSection(db *sql.DB, an anomaly.Anomaly) string {
 		s.Day, s.BaselineDays)
 	b.WriteString(s.Summary() + "\n")
 	if !ActivePolicy().Aggregates() {
-		perDay := func(n int64) float64 { return float64(n) / float64(s.BaselineDays) }
-		if len(s.AgentsAboveBaseline) > 0 {
-			fmt.Fprintf(&b, "agents far above their own baseline (%dx their average day or more):\n", finops.RunawayFactor)
-			for _, a := range s.AgentsAboveBaseline {
-				fmt.Fprintf(&b, "  - %s: %d calls against %.1f a day, spend %s against %s over the baseline\n",
-					a.Agent, a.Calls, perDay(a.BaselineCalls), money.Micros(a.SpendMicros), money.Micros(a.BaselineSpendMicros))
+		max := finops.SignalListMax
+		more := func(n int) {
+			if n > max {
+				fmt.Fprintf(&b, "  and %d more\n", n-max)
 			}
 		}
-		if len(s.NewAgents) > 0 {
-			fmt.Fprintf(&b, "agents new on the day: %s\n", strings.Join(s.NewAgents, ", "))
+		if len(s.AgentsAboveBaseline) > 0 {
+			fmt.Fprintf(&b, "agents far above their own baseline (%dx their average day or more, %d calls at least):\n",
+				finops.RunawayFactor, finops.RunawayMinCalls)
+			for i, a := range s.AgentsAboveBaseline {
+				if i == max {
+					break
+				}
+				fmt.Fprintf(&b, "  - %s: %d calls against %.1f a day over the %d days it existed, spend %s against %s over them\n",
+					a.Agent, a.Calls, float64(a.BaselineCalls)/float64(a.ActiveDays), a.ActiveDays,
+					money.Micros(a.SpendMicros), money.Micros(a.BaselineSpendMicros))
+			}
+			more(len(s.AgentsAboveBaseline))
 		}
-		for _, p := range s.PriceMoves {
-			fmt.Fprintf(&b, "unit price of %s: %s USD per million tokens against %s (%+.1f%%)\n", p.Model,
+		if len(s.NewAgents) > 0 {
+			b.WriteString("agents new on the day:\n")
+			for i, a := range s.NewAgents {
+				if i == max {
+					break
+				}
+				fmt.Fprintf(&b, "  - %s: %d calls, spend %s\n", a.Agent, a.Calls, money.Micros(a.SpendMicros))
+			}
+			more(len(s.NewAgents))
+		}
+		for i, p := range s.PriceMoves {
+			if i == max {
+				more(len(s.PriceMoves))
+				break
+			}
+			if p.FromZero {
+				fmt.Fprintf(&b, "unit price of %s: %s USD per million tokens against nothing in the baseline\n",
+					p.Model, money.Micros(p.MicrosPerM))
+				continue
+			}
+			fmt.Fprintf(&b, "unit price of %s: %s USD per million tokens against %s (%+.1f%%), at the same output share\n", p.Model,
 				money.Micros(p.MicrosPerM), money.Micros(p.BaselineMicrosPerM), float64(p.ChangeBP)/100)
 		}
 		if len(s.NewModels) > 0 {
-			fmt.Fprintf(&b, "models new on the day: %s\n", strings.Join(s.NewModels, ", "))
+			fmt.Fprintf(&b, "models new on the day: %s\n", joinBounded(s.NewModels, max))
 		}
-		for _, k := range s.KeysFromNewSource {
-			fmt.Fprintf(&b, "key %s used by %s through the %s door, %d calls: never from that agent and door in the baseline\n",
-				k.Key, k.Agent, k.Door, k.Calls)
+		for i, k := range s.KeysFromNewSource {
+			if i == max {
+				more(len(s.KeysFromNewSource))
+				break
+			}
+			fmt.Fprintf(&b, "key %s used by %s through the %s door, %d calls (%d refused): never from that agent and door in the baseline\n",
+				k.Key, k.Agent, k.Door, k.Calls, k.Blocked)
 		}
 		if len(s.NewKeys) > 0 {
-			fmt.Fprintf(&b, "keys new on the day: %s\n", strings.Join(s.NewKeys, ", "))
+			fmt.Fprintf(&b, "keys new on the day: %s\n", joinBounded(s.NewKeys, max))
 		}
 	}
-	b.WriteString("How to read them: runaway_agent is an agent far above its own baseline at an unchanged price; " +
-		"price_change is flat volume at another unit price; misconfiguration is a new model, far more tokens per " +
+	b.WriteString("How to read them: runaway_agent is an agent far above its own baseline at an unchanged price, " +
+		"or an agent new on the day with a large number of calls; " +
+		"price_change is flat volume at another unit price at the same output share; misconfiguration is a new model, far more tokens per " +
 		"call, or calls the gateway refused; a known key used from a new source, with identity findings beside " +
 		"it, is a credential used by someone it was not issued to. They are evidence, not a finding.\n")
 	return b.String()
+}
+
+// joinBounded joins at most max names and counts the rest.
+func joinBounded(names []string, max int) string {
+	if len(names) <= max {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:max], ", ") + fmt.Sprintf(" and %d more", len(names)-max)
 }
