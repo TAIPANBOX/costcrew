@@ -64,6 +64,13 @@ const truncatedNote = "\n... (cut: the packet is bounded at 12 KiB)\n"
 // flag existed and reproduces packet() byte for byte on a task with no
 // driver at all.
 func Packet(db *sql.DB, t crew.Task, a crew.Analyst, hideDriver bool) string {
+	return PacketAt(db, t, a, hideDriver, time.Now())
+}
+
+// PacketAt is Packet with the clock given by the caller. Only the renewals
+// section depends on today, so a test that needs it pins now to the day its
+// fixture falls inside the window instead of the day the suite happens to run.
+func PacketAt(db *sql.DB, t crew.Task, a crew.Analyst, hideDriver bool, now time.Time) string {
 	rights := crew.RightsFor(a.Skills, a.State)
 	if !HasString(rights, "figures-read") {
 		return noFiguresSentence
@@ -123,7 +130,7 @@ func Packet(db *sql.DB, t crew.Task, a crew.Analyst, hideDriver bool) string {
 	}
 	if HasString(a.Skills, "licence-reconciliation", "renewal-calendar",
 		"renewal-negotiation-prep", "vendor-benchmarking") {
-		if s := renewalsSection(db, time.Now().UTC().Format("2006-01-02")); s != "" {
+		if s := renewalsSection(db, now.UTC().Format("2006-01-02")); s != "" {
 			sections = append(sections, s)
 		}
 	}
