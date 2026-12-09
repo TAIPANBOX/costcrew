@@ -309,20 +309,33 @@ func readTokenFuseFocus(db *sql.DB, cfg map[string]string, opt ImportOptions) (*
 		doorOf[f] = DoorMain
 	}
 	twoDoors := false
-	if openai := strings.TrimSpace(cfg[OpenAIPathInput]); openai != "" {
-		if sameFolder(path, openai) {
-			return nil, fmt.Errorf("the OpenAI-wire door's folder is the main folder (%s); each door "+
-				"writes its own export, and one folder read as both would name every call twice", openai)
+	// Each further door is its own gateway with its own folder (invariants 102
+	// and 115). A folder read as two doors would name every call twice, so
+	// every pair of configured folders is compared, the main one included.
+	seen := []struct{ label, dir string }{{"main", path}}
+	configured := map[string]bool{}
+	for _, d := range extraDoors {
+		dir := strings.TrimSpace(cfg[d.input])
+		if dir == "" {
+			continue
 		}
-		more, moreSkipped, err := gatewayFolder(openai)
+		for _, s := range seen {
+			if sameFolder(s.dir, dir) {
+				return nil, fmt.Errorf("the %s door's folder is the %s folder (%s); each door "+
+					"writes its own export, and one folder read as both would name every call twice", d.label, s.label, dir)
+			}
+		}
+		seen = append(seen, struct{ label, dir string }{d.label, dir})
+		configured[d.door] = true
+		more, moreSkipped, err := gatewayFolder(dir)
 		if err != nil {
-			return nil, fmt.Errorf("the OpenAI-wire door's folder: %w", err)
+			return nil, fmt.Errorf("the %s door's folder: %w", d.label, err)
 		}
 		if len(more) == 0 {
-			emptyFolders = append(emptyFolders, openai)
+			emptyFolders = append(emptyFolders, dir)
 		}
 		for _, f := range more {
-			doorOf[f] = DoorOpenAI
+			doorOf[f] = d.door
 		}
 		files = append(files, more...)
 		skipped = append(skipped, moreSkipped...)
@@ -406,6 +419,7 @@ func readTokenFuseFocus(db *sql.DB, cfg map[string]string, opt ImportOptions) (*
 
 	sum := newFocusSummary()
 	sum.twoDoors = twoDoors
+	sum.configured = configured
 	sum.EmptyFolders = emptyFolders
 	for _, name := range skipped {
 		sum.FileRefusals = append(sum.FileRefusals, skippedNote(name))
@@ -1325,6 +1339,8 @@ type focusSummary struct {
 	// the sentence names them (invariant 102).
 	Doors    map[string]int
 	twoDoors bool
+	// configured names the doors beyond the main folder whose folder was set.
+	configured map[string]bool
 	// agentsCounted replaces len(Agents) once recount has read the store.
 	agentsCounted int
 
@@ -1527,7 +1543,20 @@ const (
 	// OpenAIPathInput is the connector input naming the OpenAI-wire door's
 	// export folder; optional.
 	OpenAIPathInput = "path_openai"
+	// DoorBedrock is the third folder (BedrockPathInput, invariant 115): the
+	// gateway whose upstream is Amazon Bedrock, with its own trace and export.
+	DoorBedrock = "bedrock"
+	// BedrockPathInput is the connector input naming the Bedrock door's
+	// export folder (the gateway-bedrock folder of the stacks).
+	BedrockPathInput = "path_bedrock"
 )
+
+// extraDoors are the doors beyond the main folder, in the order a sentence
+// names them.
+var extraDoors = []struct{ input, door, label string }{
+	{OpenAIPathInput, DoorOpenAI, "OpenAI-wire"},
+	{BedrockPathInput, DoorBedrock, "Bedrock"},
+}
 
 // sameFolder is true when two configured folders are one: the same path once
 // cleaned, or the same directory reached two ways.
@@ -1585,8 +1614,13 @@ func (s *focusSummary) Sentence(dryRun bool) string {
 			"credential, when there is one.", n, plural(n), wasWere(n))
 	}
 	if s.twoDoors {
-		fmt.Fprintf(&b, " By door: %d row%s through the main gateway, %d through the OpenAI-wire door.",
-			s.Doors[DoorMain], plural(s.Doors[DoorMain]), s.Doors[DoorOpenAI])
+		fmt.Fprintf(&b, " By door: %d row%s through the main gateway", s.Doors[DoorMain], plural(s.Doors[DoorMain]))
+		for _, d := range extraDoors {
+			if s.configured[d.door] {
+				fmt.Fprintf(&b, ", %d through the %s door", s.Doors[d.door], d.label)
+			}
+		}
+		b.WriteString(".")
 	}
 	if n := s.Warned; n > 0 {
 		fmt.Fprintf(&b, " %d call%s (%s) %s forwarded under identity warn mode: the gateway's "+

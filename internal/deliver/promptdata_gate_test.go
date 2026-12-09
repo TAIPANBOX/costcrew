@@ -132,7 +132,7 @@ func (in *installation) packets(t *testing.T, mode PromptData) []builtPacket {
 	in.policy(t, mode)
 	out := make([]builtPacket, 0, len(in.cases))
 	for _, c := range in.cases {
-		out = append(out, builtPacket{c, Packet(in.db, c.task, c.analyst, false)})
+		out = append(out, builtPacket{c, PacketAt(in.db, c.task, c.analyst, false, renewalsFixtureNow)})
 	}
 	in.built[mode] = out
 	return out
