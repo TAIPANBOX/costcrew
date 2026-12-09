@@ -106,14 +106,15 @@ flowchart TB
 ```
 
 - **Consumes**: billing exports and vendor usage APIs, never another service's
-  store. Eighteen connectors: AWS Data Exports (FOCUS 1.0 and 1.2, read from a
+  store. Nineteen connectors: AWS CUR 2.0 (the bill, set beside the gateway's
+  journal per agent, door, model and region), AWS Data Exports (FOCUS 1.0 and 1.2, read from a
   synced folder), Cost Explorer, GCP billing export (a FOCUS CSV folder
   exported from BigQuery), Azure Cost Management (its FOCUS export, read from a
   synced folder), Kubecost, OpenCost, TokenFuse
   FOCUS export, Anthropic, OpenAI and OpenRouter usage, Compute Optimizer, AWS Cost
   Explorer and GCP Recommender and Azure Advisor rightsizing recommendations,
   AWS Budgets recommended threshold, GCP Cost Recommender and Azure Advisor
-  budget-shaped recommendations, SaaS seats. Thirteen built, five documented, and
+  budget-shaped recommendations, SaaS seats. Fourteen built, five documented, and
   every entry declares whether running it is metered per call.
 - **Produces**: twenty-three event types on the shared agent-event bus, all of
   them registered in `agent-passport` SPEC 6.2 under the source `costcrew`,

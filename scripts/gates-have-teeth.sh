@@ -5790,7 +5790,7 @@ run_case $'doors: the second folder\'s rows named as the main gateway\'s' \
 	$'TestASecondDoorsFolderIsReadAsThatDoors' \
 	$'named as the OpenAI-wire door\'s, want its folder\'s 3' \
 	internal/connectors/tokenfusefocus.go \
-	$'\t\t\tdoorOf[f] = DoorOpenAI' \
+	$'\t\t\tdoorOf[f] = d.door' \
 	$'\t\t\tdoorOf[f] = DoorMain'
 run_case $'doors: one folder set as both doors is read' \
 	fail \
@@ -5798,8 +5798,8 @@ run_case $'doors: one folder set as both doors is read' \
 	$'TestOneFolderSetAsBothDoorsIsRefused' \
 	$'one folder set as both doors was read' \
 	internal/connectors/tokenfusefocus.go \
-	$'\t\tif sameFolder(path, openai) {' \
-	$'\t\tif false && sameFolder(path, openai) {'
+	$'\t\t\tif sameFolder(s.dir, dir) {' \
+	$'\t\t\tif false && sameFolder(s.dir, dir) {'
 run_case $'doors: the same folder reached another way is not seen' \
 	fail \
 	./internal/connectors \
@@ -6025,8 +6025,8 @@ run_case $'focus input: the second door\'s folder not saved' \
 	$'TestTheLaunchersFoldersAreReadAndRecordedOnTheConnector' \
 	$'read from the launcher\'s two folders, want 18' \
 	internal/connectors/focusinput.go \
-	$'map[string]string{"path": f.Main, OpenAIPathInput: f.OpenAI})' \
-	$'map[string]string{"path": f.Main})'
+	$'map[string]string{"path": f.Main, OpenAIPathInput: f.OpenAI,\n' \
+	$'map[string]string{"path": f.Main,\n'
 run_case $'focus input: a refused import not recorded' \
 	fail \
 	./internal/connectors \
@@ -6562,6 +6562,153 @@ run_case $'gateway export pass: the kept-estate sentence reworded is not a fault
 	internal/connectors/tokenfusefocus.go \
 	$'so nothing replaced it.")' \
 	$'so it was left in place.")'
+
+# Invariant 115: the gateway's journal set beside the AWS bill, per agent,
+# door, model and region; the Bedrock door is a third door.
+run_case $'aws bill: blocked calls count on the journal\'s side' \
+	fail \
+	./internal/connectors \
+	$'^TestTheAWSBillIsSetBesideTheGatewaysJournalByAgentDoorModelAndRegion$' \
+	$'the blocked call' \
+	internal/connectors/awscur.go \
+	$'gatewayWhere := `blocked=0 AND COALESCE' \
+	$'gatewayWhere := `1=1 AND COALESCE'
+run_case $'aws bill: every door is set beside the AWS bill' \
+	fail \
+	./internal/connectors \
+	$'^TestOnlyTheDoorsThatReachAWSAreReconciled$' \
+	$'want the Bedrock door\'s 2250 alone' \
+	internal/connectors/awscur.go \
+	$'\') IN (` + doorIn + `)`' \
+	$'\') NOT IN (\'none\',` + doorIn + `)`'
+run_case $'aws bill: a credit is counted as usage' \
+	fail \
+	./internal/connectors \
+	$'^TestTheAWSBillIsSetBesideTheGatewaysJournalByAgentDoorModelAndRegion$' \
+	$'kept apart from usage' \
+	internal/connectors/awscur.go \
+	$'\t\t\tif ltype != "Usage" {\n\t\t\t\ts, ok := addMicros(rec.OtherLineTypes[ltype], micros)' \
+	$'\t\t\tif false {\n\t\t\t\ts, ok := addMicros(rec.OtherLineTypes[ltype], micros)'
+run_case $'aws bill: a call the bill has not reached reads as gateway over' \
+	fail \
+	./internal/connectors \
+	$'^TestAGatewayCallTheBillHasNotReachedIsNotBilledYetWithItsLag$' \
+	$'want "not billed yet"' \
+	internal/connectors/awscur.go \
+	$'\t\tif r.BillMicros == 0 && r.GatewayMicros > 0 && (coverage.IsZero() || !r.gatewayFirst.Before(coverage)) {' \
+	$'\t\tif false {'
+run_case $'aws bill: the lag is never measured' \
+	fail \
+	./internal/connectors \
+	$'^TestAGatewayCallTheBillHasNotReachedIsNotBilledYetWithItsLag$' \
+	$'want "not billed yet", 6h' \
+	internal/connectors/awscur.go \
+	$'\treturn int64(ahead.Sub(behind) / time.Hour)' \
+	$'\treturn int64(ahead.Sub(behind) / time.Hour * 0)'
+run_case $'aws bill: the lag is measured from the coverage end, not the row\'s own last bill hour' \
+	fail \
+	./internal/connectors \
+	$'^TestAGatewayCallTheBillHasNotReachedIsNotBilledYetWithItsLag$' \
+	$'want 0' \
+	internal/connectors/awscur.go \
+	$'\t\tif t, ok := parseStoredTime(r.BillLast); ok {\n\t\t\tbehind = t' \
+	$'\t\tif t, ok := parseStoredTime(r.BillLast); ok {\n\t\t\tbehind = t.Add(-time.Hour * 24)'
+run_case $'aws bill: a mapped role is not named as its agent' \
+	fail \
+	./internal/connectors \
+	$'^TestTheAWSBillIsSetBesideTheGatewaysJournalByAgentDoorModelAndRegion$' \
+	$'runner-b' \
+	internal/connectors/awscur.go \
+	$'\tif a, ok := conf.roleAgents[role]; ok {' \
+	$'\tif a, ok := conf.roleAgents[role]; false && ok {'
+run_case $'aws bill: the agent tag is ignored' \
+	fail \
+	./internal/connectors \
+	$'^TestTheAWSBillIsSetBesideTheGatewaysJournalByAgentDoorModelAndRegion$' \
+	$'runner-a' \
+	internal/connectors/awscur.go \
+	$'\tcase tagAgent != "":' \
+	$'\tcase false && tagAgent != "":'
+run_case $'aws bill: the model map is ignored' \
+	fail \
+	./internal/connectors \
+	$'^TestAModelTheBillNamesOnlyByItsUsageTypeIsMappedOrKeptApart$' \
+	$'openai.gpt-oss-20b-1:0' \
+	internal/connectors/awscur.go \
+	$'\t\t\tif m, ok := conf.modelMap[model]; ok {' \
+	$'\t\t\tif m, ok := conf.modelMap[model]; false && ok {'
+run_case $'aws bill: a second import adds the bill again' \
+	fail \
+	./internal/connectors \
+	$'^TestTheBillFolderIsTheBillAndAReimportConverges$' \
+	$'aws-cur2' \
+	internal/connectors/awscur.go \
+	$'`DELETE FROM cur_lines WHERE connector=?`' \
+	$'`DELETE FROM cur_lines WHERE connector=? AND 0`'
+run_case $'aws bill: a row in another currency is read' \
+	fail \
+	./internal/connectors \
+	$'^TestARefusedBillKeepsTheBillAlreadyRead$' \
+	$'EUR row was imported' \
+	internal/connectors/awscur.go \
+	$'\tif cur := opt(fields, "line_item_currency_code"); cur != "USD" {' \
+	$'\tif cur := opt(fields, "line_item_currency_code"); false && cur != "USD" {'
+run_case $'aws bill: an agent tag is not held to the printed-name rule' \
+	fail \
+	./internal/connectors \
+	$'^TestHostileBillsAreRefusedByName$' \
+	$'a hostile bill was imported' \
+	internal/connectors/awscur.go \
+	$'\tif why := plainname.Check("the agent tag "+key, v, curMaxNameBytes); why != "" {' \
+	$'\tif why := plainname.Check("the agent tag "+key, v, curMaxNameBytes); false && why != "" {'
+run_case $'aws bill: the Bedrock door\'s rows named as another door\'s' \
+	fail \
+	./internal/connectors \
+	$'^TestTheBedrockDoorsFolderIsReadAsTheBedrockDoors$' \
+	$'want 4' \
+	internal/connectors/tokenfusefocus.go \
+	$'\t{BedrockPathInput, DoorBedrock, "Bedrock"},' \
+	$'\t{BedrockPathInput, DoorOpenAI, "Bedrock"},'
+run_case $'aws bill: the Bedrock door\'s folder may be the OpenAI-wire door\'s' \
+	fail \
+	./internal/connectors \
+	$'^TestTheBedrockFolderMayNotBeAnotherDoorsFolder$' \
+	$'one folder set as two doors was imported' \
+	internal/connectors/tokenfusefocus.go \
+	$'\t\tseen = append(seen, struct{ label, dir string }{d.label, dir})' \
+	$'\t\tseen = seen[:1]'
+run_case $'aws bill: the launcher\'s Bedrock folder may be the main folder' \
+	fail \
+	./internal/connectors \
+	$'^TestTheLauncherSetsTheBedrockDoorsFolder$' \
+	$'one folder as the main and the Bedrock door was accepted' \
+	internal/connectors/focusinput.go \
+	$'\tif f.Bedrock != "" && sameFolder(f.Main, f.Bedrock) {' \
+	$'\tif false && f.Bedrock != "" && sameFolder(f.Main, f.Bedrock) {'
+run_case $'aws bill: the page drops the agent' \
+	fail \
+	./internal/web \
+	$'^TestTheAWSReconciliationPageShowsTheJournalBesideTheBill$' \
+	$'runner-a' \
+	internal/web/templates/aws_reconciliation.html \
+	$'        <td>{{.Agent}}</td>' \
+	$'        <td></td>'
+run_case $'aws bill: the CSV\'s total line carries the journal as the bill' \
+	fail \
+	./internal/web \
+	$'^TestTheAWSReconciliationCSVKeepsAFormulaAsText$' \
+	$'the total line' \
+	internal/web/reconciliation.go \
+	$'\t\tconnectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.BillMicros),\n\t\tconnectors.MicrosExact(rec.GapMicros), "", rec.GatewayLatest' \
+	$'\t\tconnectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.GatewayMicros),\n\t\tconnectors.MicrosExact(rec.GapMicros), "", rec.GatewayLatest'
+run_case $'aws bill: a reworded page introduction is not a fault' \
+	pass \
+	./internal/web \
+	$'^TestTheAWSReconciliationPageShowsTheJournalBesideTheBill$' \
+	$'' \
+	internal/web/templates/aws_reconciliation.html \
+	$'Money the bill holds that no door recorded is a row of its own' \
+	$'Money billed that no door recorded stands on a row of its own'
 
 # The coverage-floor cases are not run_case mutations, take about a second,
 # and run once per teeth run: unsharded, or in shard 1.

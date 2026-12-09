@@ -7,7 +7,9 @@ package web
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/TAIPANBOX/costcrew/internal/connectors"
 )
@@ -146,4 +148,120 @@ func (s *Server) exportReconciliation(w http.ResponseWriter, r *http.Request) {
 		numberCol("provider_usd"), numberCol("gateway_usd"), numberCol("gap_usd"), textCol("status"),
 		numberCol("provider_tokens_in"), numberCol("gateway_tokens_in"),
 		numberCol("provider_tokens_out"), numberCol("gateway_tokens_out")}, out)
+}
+
+// ------------------------------------------------- the journal against AWS
+
+var tplAWSReconciliation = page("aws_reconciliation.html")
+
+// awsReconView is one agent, model and region as the page prints it.
+type awsReconView struct {
+	Agent, Basis, Doors, Model, Region    string
+	Gateway, Bill, Gap, Status, Chip, Lag string
+	GatewayLast, BillLast, Fallback       string
+}
+
+func awsStatusChip(s string) string {
+	switch s {
+	case connectors.StatusMatched:
+		return "explained"
+	case connectors.StatusNotBilledYet:
+		return "triaged"
+	}
+	return "open"
+}
+
+func agentLabel(a string) string {
+	if a == "" {
+		return "(no agent in the bill)"
+	}
+	return a
+}
+
+func (s *Server) awsRecon(w http.ResponseWriter, r *http.Request) (connectors.AWSReconciliation, bool) {
+	rec, err := connectors.ReconcileAWS(s.db, r.URL.Query().Get("from"), r.URL.Query().Get("to"))
+	if err != nil {
+		http.Error(w, "cannot reconcile: "+err.Error(), http.StatusBadRequest)
+		return rec, false
+	}
+	return rec, true
+}
+
+func (s *Server) awsReconciliation(w http.ResponseWriter, r *http.Request) {
+	if s.guard(w, r) == nil {
+		return
+	}
+	rec, ok := s.awsRecon(w, r)
+	if !ok {
+		return
+	}
+	rows := make([]awsReconView, 0, len(rec.Rows))
+	for _, x := range rec.Rows {
+		rows = append(rows, awsReconView{
+			Agent: agentLabel(x.Agent), Basis: x.AgentBasis, Doors: strings.Join(x.Doors, ", "),
+			Model: modelLabel(x.Model), Region: x.Region,
+			Gateway: connectors.MicrosExact(x.GatewayMicros), Bill: connectors.MicrosExact(x.BillMicros),
+			Gap: connectors.MicrosExact(x.GapMicros), Status: x.Status, Chip: awsStatusChip(x.Status),
+			Lag: strconv.FormatInt(x.LagHours, 10), GatewayLast: x.GatewayLast, BillLast: x.BillLast,
+			Fallback: fallbackPart(x.GatewayFallbackMicros),
+		})
+	}
+	var doors []string
+	for _, d := range rec.Doors {
+		if reg := rec.DoorRegions[d]; reg != "" {
+			doors = append(doors, d+" ("+reg+")")
+		} else {
+			doors = append(doors, d+" (no region stated)")
+		}
+	}
+	var other []string
+	for t, m := range rec.OtherLineTypes {
+		other = append(other, t+" "+connectors.MicrosExact(m))
+	}
+	sort.Strings(other)
+	s.render(w, tplAWSReconciliation, struct {
+		shell
+		Rec                  connectors.AWSReconciliation
+		Rows                 []awsReconView
+		Gateway, Bill, Gap   string
+		Doors, Other         string
+		Lag                  string
+		Matched, Under, Over int
+		NotYet               int
+		CSV                  string
+	}{s.shellFor(r, "AWS reconciliation", "ai"), rec, rows,
+		connectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.BillMicros),
+		connectors.MicrosExact(rec.GapMicros), strings.Join(doors, ", "), strings.Join(other, ", "),
+		strconv.FormatInt(rec.LagHours, 10),
+		rec.Counts[connectors.StatusMatched], rec.Counts[connectors.StatusGatewayUnder],
+		rec.Counts[connectors.StatusGatewayOver], rec.Counts[connectors.StatusNotBilledYet],
+		"/export/reconciliation-aws.csv?from=" + rec.From + "&to=" + rec.To})
+}
+
+func (s *Server) exportAWSReconciliation(w http.ResponseWriter, r *http.Request) {
+	if s.guard(w, r) == nil {
+		return
+	}
+	rec, ok := s.awsRecon(w, r)
+	if !ok {
+		return
+	}
+	out := make([][]string, 0, len(rec.Rows)+1)
+	for _, x := range rec.Rows {
+		// The agent, the model and the region come from a bill and a gateway
+		// export this console does not control; writeCSV keeps each a text cell
+		// that cannot become a formula (invariant 78).
+		out = append(out, []string{x.Agent, x.AgentBasis, strings.Join(x.Doors, " "), x.Model, x.Region,
+			connectors.MicrosExact(x.GatewayMicros), connectors.MicrosExact(x.BillMicros),
+			connectors.MicrosExact(x.GapMicros), x.Status, x.GatewayLast, x.BillLast,
+			strconv.FormatInt(x.LagHours, 10)})
+	}
+	out = append(out, []string{"total", "", "", rec.From + " to " + rec.To, "",
+		connectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.BillMicros),
+		connectors.MicrosExact(rec.GapMicros), "", rec.GatewayLatest, rec.BillCoveredThrough,
+		strconv.FormatInt(rec.LagHours, 10)})
+	writeCSV(w, "reconciliation-aws-"+rec.From+"-"+rec.To+".csv", []csvCol{
+		textCol("agent"), textCol("agent_basis"), textCol("doors"), textCol("model"), textCol("region"),
+		numberCol("gateway_usd"), numberCol("bill_usd"), numberCol("gap_usd"), textCol("status"),
+		textCol("gateway_last"), textCol("bill_last"), numberCol("lag_hours")}, out)
 }

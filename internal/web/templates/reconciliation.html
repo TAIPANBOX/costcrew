@@ -2,7 +2,7 @@
 <header class="page">
   <h1>Reconciliation</h1>
   <p>What {{.C.Name}} says the provider billed, per model per day, beside the sum of the gateway's own per-call rows for the same model and day. The agents share one provider key, so which agent spent what comes only from the gateway's rows; money the provider billed and the gateway never recorded is money no agent is charged with. The gap is its own column and its own line, and a matched row still prints it.</p>
-  <p class="note">{{range $i, $x := .All}}{{if $i}} · {{end}}{{if eq $x.ID $.C.ID}}<strong>{{$x.Name}}</strong>{{else}}<a href="/reconciliation?connector={{$x.ID}}">{{$x.Name}}</a>{{end}}{{end}} · <a href="/connectors/{{.C.ID}}">the connector</a></p>
+  <p class="note">{{range $i, $x := .All}}{{if $i}} · {{end}}{{if eq $x.ID $.C.ID}}<strong>{{$x.Name}}</strong>{{else}}<a href="/reconciliation?connector={{$x.ID}}">{{$x.Name}}</a>{{end}}{{end}} · <a href="/connectors/{{.C.ID}}">the connector</a> · <a href="/reconciliation/aws">the gateway's journal against the AWS bill</a></p>
 </header>
 
 {{if .Rec.Empty}}

@@ -163,6 +163,9 @@ func main() {
 	focusDirOpenAI := flag.String("focus-dir-openai", connectors.FocusDirOpenAIEnvDefault(),
 		"the folder the OpenAI-wire gateway door's export writes to; needs -focus-dir. Falls back to "+
 			connectors.FocusDirOpenAIEnv+".")
+	focusDirBedrock := flag.String("focus-dir-bedrock", connectors.FocusDirBedrockEnvDefault(),
+		"the folder the Bedrock gateway door's export writes to (the gateway-bedrock folder); needs "+
+			"-focus-dir. Falls back to "+connectors.FocusDirBedrockEnv+".")
 	focusEvery := flag.Duration("focus-every", connectors.DefaultFocusEvery,
 		"with -focus-dir, how often the folders are read again; 0 reads them once, at start")
 	focusReplace := flag.Bool("focus-replace-generated", false,
@@ -242,7 +245,7 @@ func main() {
 	}
 	tx := typryx.New(typryxBase, typryx.KeyFromEnv(), typryx.DefaultTimeout)
 	focus, err := connectors.CheckFocusInput(connectors.FocusInput{
-		Main: *focusDir, OpenAI: *focusDirOpenAI, Every: *focusEvery, ReplaceGenerated: *focusReplace,
+		Main: *focusDir, OpenAI: *focusDirOpenAI, Bedrock: *focusDirBedrock, Every: *focusEvery, ReplaceGenerated: *focusReplace,
 	})
 	if err != nil {
 		log.Fatalf("costcrew: %v", err)
@@ -652,7 +655,8 @@ func run(addr, dir string, scfg stack.Config, gatewayURL, gatewayOpenAIURL strin
 			return fmt.Errorf("saving -focus-dir on the connector: %w", err)
 		}
 		log.Printf("CostCrew: reading the gateway's export from %s%s, %s", focus.Main,
-			map[bool]string{true: " and the OpenAI-wire door's from " + focus.OpenAI, false: ""}[focus.OpenAI != ""],
+			map[bool]string{true: " and the OpenAI-wire door's from " + focus.OpenAI, false: ""}[focus.OpenAI != ""]+
+				map[bool]string{true: " and the Bedrock door's from " + focus.Bedrock, false: ""}[focus.Bedrock != ""],
 			map[bool]string{true: "once, at start", false: "at start and every " + focus.Every.String()}[focus.Every == 0])
 		go connectors.WatchFocus(focusCtx, st.DB(), focus, rec, log.Printf)
 	} else {

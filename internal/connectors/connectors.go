@@ -91,6 +91,7 @@ var readers = map[string]Reader{
 	"azure-advisor-budget":        azureAdvisorBudgetReader,
 	"anthropic-usage":             providerUsageReader(anthropicUsageSpec),
 	"openai-usage":                providerUsageReader(openaiUsageSpec),
+	awsCURID:                      awsCURReader,
 }
 
 type Kind string
@@ -279,9 +280,52 @@ var Catalogue = []Connector{
 			Hint: "the local path on the machine this console runs on; the main gateway's export"},
 			{Name: OpenAIPathInput, Label: "Folder the OpenAI-wire gateway's focus-export wrote to",
 				Hint: "optional: a second gateway door (TOKENFUSE_WIRE=openai) writes its own export; " +
-					"its calls are then named as that door's", Optional: true}},
+					"its calls are then named as that door's", Optional: true},
+			{Name: BedrockPathInput, Label: "Folder the Bedrock door's focus-export wrote to",
+				Hint: "optional: the gateway whose upstream is Amazon Bedrock (the gateway-bedrock folder) " +
+					"writes its own export; its calls are then named as the Bedrock door's", Optional: true}},
 		Cannot: "It cannot tell you what the call was for: an outcome is what the calling " +
 			"agent tagged, or nothing.",
+	},
+	{
+		ID: awsCURID, Name: "AWS CUR 2.0 (the bill, set beside the gateway's journal)", Provider: "aws",
+		Kind: ExportDrop, Feeds: "cur_lines", Metered: false,
+		Auth: "none for the reader: it reads files already delivered to a folder",
+		CostNote: "No charge for the export itself, or for reading it. You pay S3 storage and requests for " +
+			"the delivered objects.",
+		Note: "Reads a CUR 2.0 export (AWS Data Exports, GZIP format, which is gzipped CSV) from a folder " +
+			"you synced it to, and sets the bill's Bedrock lines beside the gateway's journal for the " +
+			"doors that reach AWS, per agent, model and region, on the AWS reconciliation page. Create " +
+			"the export with the caller identity included (INCLUDE_IAM_PRINCIPAL_DATA) and activate the " +
+			"agent's session tag as a cost allocation tag: the agent then comes from the " +
+			"iamPrincipal/<agent_tag> tag, otherwise from the caller's role. The bill lags the journal " +
+			"by hours, and the page says by how many. It never writes charges: it is a check on the " +
+			"journal, not a second copy of the same money.",
+		Doc: "https://docs.aws.amazon.com/cur/latest/userguide/table-dictionary-cur2.html",
+		Inputs: []Input{
+			{Name: "path", Label: "Folder the CUR 2.0 export was synced to",
+				Hint: "the local path of the synced export; the folder is the bill, read whole every import"},
+			{Name: "gateway_doors", Label: "Gateway doors that reach AWS, with their region", Optional: true,
+				Hint: "comma-separated door or door=region, e.g. bedrock=eu-central-1; default bedrock"},
+			{Name: "agent_tag", Label: "Session tag that names the agent", Optional: true,
+				Hint: "read from the tags column as iamPrincipal/<this>; default agent"},
+			{Name: "role_agents", Label: "Roles that stand for one agent", Optional: true,
+				Hint: "role=agent id;role=agent id, for a caller with no agent tag"},
+			{Name: "model_map", Label: "Bill model names that are a gateway model", Optional: true,
+				Hint: "bill name=gateway model;..., for a row the bill names only by its usage type"},
+			{Name: "product_codes", Label: "Products read", Optional: true,
+				Hint: "comma-separated line_item_product_code values; default AmazonBedrock"},
+			{Name: "tolerance_cents", Label: "Tolerance, cents", Optional: true,
+				Hint: "a row within this many cents is matched; default 1"},
+			{Name: "tolerance_bp", Label: "Tolerance, basis points of the bill's figure", Optional: true,
+				Hint: "or within this share of it, whichever is larger; default 50 (0.5%)"},
+			{Name: "max_file_mb", Label: "Largest file read, MB", Optional: true, Hint: "default 4096"},
+			{Name: "max_unpacked_mb", Label: "Largest unpacked file, MB", Optional: true, Hint: "default 20480"},
+		},
+		Cannot: "It cannot split one call: the bill is per usage type per day, never per request, so an " +
+			"agent is matched over the window, not call by call. It does not read Parquet or zip, fetch " +
+			"from S3, or convert other currencies. A gateway door with no region stated is not matched " +
+			"to the bill's regions by a guess.",
 	},
 	{
 		ID: "anthropic-usage", Name: "Anthropic usage and cost", Provider: "ai",
