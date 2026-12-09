@@ -12,10 +12,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TAIPANBOX/costcrew/internal/connectors"
 	"github.com/TAIPANBOX/costcrew/internal/crew"
 )
+
+// renewalsFixtureNow is a day inside which the saas-seats fixture's renewals
+// fall in the ninety-day window. Packet reads the wall clock, so a test that
+// needs the renewals section pins the clock here.
+var renewalsFixtureNow = time.Date(2026, time.September, 3, 12, 0, 0, 0, time.UTC)
 
 // importSaasSeatsFixtureInto is this package's own copy of the same helper
 // internal/finops/licences_test.go and internal/connectors/saasseats_test.go
@@ -117,14 +123,14 @@ func TestPacketCarriesTheRenewalsSectionForBothSaasRoles(t *testing.T) {
 
 	manager := crew.Analyst{Name: "saas-manager", State: "active",
 		Skills: []string{"licence-reconciliation", "renewal-calendar"}}
-	p := Packet(db, task, manager, false)
+	p := PacketAt(db, task, manager, false, renewalsFixtureNow)
 	if !strings.Contains(p, "The SaaS renewal calendar") {
 		t.Errorf("the saas-portfolio-manager's own packet does not carry the renewals section:\n%s", p)
 	}
 
 	renewals := crew.Analyst{Name: "renewals", State: "active",
 		Skills: []string{"renewal-negotiation-prep", "vendor-benchmarking"}}
-	p2 := Packet(db, task, renewals, false)
+	p2 := PacketAt(db, task, renewals, false, renewalsFixtureNow)
 	if !strings.Contains(p2, "The SaaS renewal calendar") {
 		t.Errorf("the renewals-analyst's own packet does not carry the renewals section:\n%s", p2)
 	}
