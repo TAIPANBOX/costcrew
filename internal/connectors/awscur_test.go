@@ -160,6 +160,11 @@ func TestTheAWSBillIsSetBesideTheGatewaysJournalByAgentDoorModelAndRegion(t *tes
 	if a.Region != "eu-central-1" || strings.Join(a.Doors, ",") != DoorBedrock {
 		t.Errorf("runner-a: region %q, doors %v; want eu-central-1 through the Bedrock door", a.Region, a.Doors)
 	}
+	if a.GatewayLast != "2026-12-10T21:30:00Z" || a.BillLast != "2026-12-11T00:00:00Z" || a.GatewayCalls != 2 {
+		t.Errorf("runner-a: last call %q over %d calls, bill through %q; want the export's "+
+			"2026-12-10T21:30:00.000Z read as 2026-12-10T21:30:00Z over 2, bill through 2026-12-11T00:00:00Z",
+			a.GatewayLast, a.GatewayCalls, a.BillLast)
+	}
 	if a.AgentBasis != AgentByTag || a.Status != StatusMatched {
 		t.Errorf("runner-a: basis %q, status %q; want %q, %q", a.AgentBasis, a.Status, AgentByTag, StatusMatched)
 	}
@@ -453,6 +458,103 @@ func TestAnUnreadBillReconcilesAsNotBilledYet(t *testing.T) {
 	for _, r := range rec.Rows {
 		if r.Status != StatusNotBilledYet {
 			t.Errorf("with no bill read, %s is %q, want %q", r.Agent, r.Status, StatusNotBilledYet)
+		}
+	}
+}
+
+// A monthly Tax line runs to the month's end; the bill's coverage is the last
+// hour its USAGE lines cover, or a call the bill has not reached reads as one
+// the bill holds nothing for.
+func TestABillsMonthlyLineDoesNotStretchItsCoverage(t *testing.T) {
+	tax := strings.Replace(strings.Replace(curLine("AmazonBedrock", "EUC1-Tax", "Tax", "0.000100", "", "", ""),
+		"2026-12-10T00:00:00Z", "2026-12-01T00:00:00Z", 1), "2026-12-11T00:00:00Z", "2027-01-01T00:00:00Z", 1)
+	db, _ := curStore(t, append(theBill(), tax), nil)
+	importCUR(t, db)
+	if _, err := db.Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,team,agent,run_id,provider,model,
+		tokens_in,tokens_out,billed_microusd,blocked,basis,door)
+		VALUES('later',1,'2026-12-11T06:00:00Z','2026-12-11','lab',?, 'r7-c','AWS','amazon.nova-2-lite-v1:0',
+		10,10,700,0,'settled','bedrock')`, agentB); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := ReconcileAWS(db, "2026-12-01", "2026-12-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.BillCoveredThrough != "2026-12-11T00:00:00Z" {
+		t.Errorf("the bill covers through %q; a monthly Tax line is not usage the bill has reached, want 2026-12-11T00:00:00Z",
+			rec.BillCoveredThrough)
+	}
+	if r := awsRow(t, rec, agentB, "amazon.nova-2-lite-v1:0"); r.Status != StatusNotBilledYet || r.LagHours != 6 {
+		t.Errorf("a call after the usage the bill covers: %q, %dh; want %q, 6h", r.Status, r.LagHours, StatusNotBilledYet)
+	}
+}
+
+// Calls after the last hour the bill covers are not yet in it: they are kept
+// apart from the part the bill can be held to, so a row the bill has reached
+// up to yesterday is not a gateway over for today's calls.
+func TestCallsTheBillHasNotReachedAreKeptApartFromTheBilledPart(t *testing.T) {
+	db, _ := curStore(t, theBill(), nil)
+	importCUR(t, db)
+	if _, err := db.Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,team,agent,run_id,provider,model,
+		tokens_in,tokens_out,billed_microusd,blocked,basis,door)
+		VALUES('later',1,'2026-12-11T08:00:00Z','2026-12-11','lab',?, 'r7-a','AWS','amazon.nova-2-lite-v1:0',
+		10,10,500000,0,'settled','bedrock')`, agentA); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := ReconcileAWS(db, "2026-12-10", "2026-12-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := awsRow(t, rec, agentA, "amazon.nova-2-lite-v1:0")
+	if a.GatewayMicros != 501_050 || a.NotYetBilledMicros != 500_000 || a.GapMicros != 50 || a.Status != StatusMatched {
+		t.Errorf("runner-a: journal %d, not yet billed %d, gap %d, %q; want 501050, 500000, the billed part's 50, matched",
+			a.GatewayMicros, a.NotYetBilledMicros, a.GapMicros, a.Status)
+	}
+	if a.LagHours != 8 {
+		t.Errorf("runner-a's last call is 8h past the bill, lag %dh", a.LagHours)
+	}
+	if rec.NotYetBilledMicros != 500_000 || rec.GapMicros != (2250-34200) {
+		t.Errorf("window: not yet billed %d, gap %d; want 500000 kept out of the gap -31950", rec.NotYetBilledMicros, rec.GapMicros)
+	}
+}
+
+// CUR 2.0 can deliver each run of a month into its own folder, each holding
+// the whole month; read together they count the month twice. The same bill
+// line in two files refuses the import rather than doubling the bill.
+func TestTheSameBillLineInTwoFilesIsRefused(t *testing.T) {
+	db, billDir := curStore(t, theBill(), nil)
+	writeCUR(t, billDir, "data/BILLING_PERIOD=2026-12/run-2/cur2-00001.csv.gz", theBill())
+	msg, err := Import(db, "aws-cur2", false, ImportOptions{})
+	if err == nil {
+		t.Fatalf("two runs of the same month were both read: %s", msg)
+	}
+	if !strings.Contains(err.Error(), "run-2/cur2-00001.csv.gz") || !strings.Contains(err.Error(), "BILLING_PERIOD=2026-12/cur2-00001.csv.gz") {
+		t.Errorf("the refusal does not name both files: %v", err)
+	}
+}
+
+// Discounted and Savings-Plan-covered usage is usage an agent made.
+func TestDiscountedUsageIsUsage(t *testing.T) {
+	bill := []string{curLine("AmazonBedrock", "EUC1-NovaLite-input-tokens", "DiscountedUsage", "0.001000", curNova,
+		"", tagAgent(agentA))}
+	db, _ := curStore(t, bill, nil)
+	importCUR(t, db)
+	rec, _ := ReconcileAWS(db, "", "")
+	if a := awsRow(t, rec, agentA, "amazon.nova-2-lite-v1:0"); a.BillMicros != 1000 {
+		t.Errorf("DiscountedUsage read as %d of usage, want 1000", a.BillMicros)
+	}
+}
+
+// A door with no region stated never matches a bill row that has no region.
+func TestADoorWithNoRegionDoesNotMatchABillRowWithNoRegion(t *testing.T) {
+	bill := []string{strings.Replace(theBill()[0], ",eu-central-1,", ",,", 1),
+		strings.Replace(theBill()[1], ",eu-central-1,", ",,", 1)}
+	db, _ := curStore(t, bill, map[string]string{"gateway_doors": "bedrock"})
+	importCUR(t, db)
+	rec, _ := ReconcileAWS(db, "", "")
+	for _, r := range rec.Rows {
+		if r.Agent == agentA && r.GatewayMicros > 0 && r.BillMicros > 0 {
+			t.Errorf("a door with no region was matched to a bill row with no region: %+v", r)
 		}
 	}
 }

@@ -6587,7 +6587,7 @@ run_case $'aws bill: a credit is counted as usage' \
 	$'^TestTheAWSBillIsSetBesideTheGatewaysJournalByAgentDoorModelAndRegion$' \
 	$'kept apart from usage' \
 	internal/connectors/awscur.go \
-	$'\t\t\tif ltype != "Usage" {\n\t\t\t\ts, ok := addMicros(rec.OtherLineTypes[ltype], micros)' \
+	$'\t\t\tif !curUsageTypes[ltype] {\n\t\t\t\ts, ok := addMicros(rec.OtherLineTypes[ltype], micros)' \
 	$'\t\t\tif false {\n\t\t\t\ts, ok := addMicros(rec.OtherLineTypes[ltype], micros)'
 run_case $'aws bill: a call the bill has not reached reads as gateway over' \
 	fail \
@@ -6595,7 +6595,7 @@ run_case $'aws bill: a call the bill has not reached reads as gateway over' \
 	$'^TestAGatewayCallTheBillHasNotReachedIsNotBilledYetWithItsLag$' \
 	$'want "not billed yet"' \
 	internal/connectors/awscur.go \
-	$'\t\tif r.BillMicros == 0 && r.GatewayMicros > 0 && (coverage.IsZero() || !r.gatewayFirst.Before(coverage)) {' \
+	$'\t\tif billed == 0 && r.BillMicros == 0 && r.NotYetBilledMicros > 0 {' \
 	$'\t\tif false {'
 run_case $'aws bill: the lag is never measured' \
 	fail \
@@ -6605,14 +6605,46 @@ run_case $'aws bill: the lag is never measured' \
 	internal/connectors/awscur.go \
 	$'\treturn int64(ahead.Sub(behind) / time.Hour)' \
 	$'\treturn int64(ahead.Sub(behind) / time.Hour * 0)'
-run_case $'aws bill: the lag is measured from the coverage end, not the row\'s own last bill hour' \
+run_case $'aws bill: a monthly Tax line stretches what the bill covers' \
 	fail \
 	./internal/connectors \
-	$'^TestAGatewayCallTheBillHasNotReachedIsNotBilledYetWithItsLag$' \
-	$'want 0' \
+	$'^TestABillsMonthlyLineDoesNotStretchItsCoverage$' \
+	$'a monthly Tax line is not usage the bill has reached' \
 	internal/connectors/awscur.go \
-	$'\t\tif t, ok := parseStoredTime(r.BillLast); ok {\n\t\t\tbehind = t' \
-	$'\t\tif t, ok := parseStoredTime(r.BillLast); ok {\n\t\t\tbehind = t.Add(-time.Hour * 24)'
+	$'`SELECT MAX(usage_end) FROM cur_lines WHERE connector=? AND line_type IN `+curUsageTypesSQL' \
+	$'`SELECT MAX(usage_end) FROM cur_lines WHERE connector=?`'
+run_case $'aws bill: calls the bill has not reached are counted in the gap' \
+	fail \
+	./internal/connectors \
+	$'^TestCallsTheBillHasNotReachedAreKeptApartFromTheBilledPart$' \
+	$'the billed part\'s 50' \
+	internal/connectors/awscur.go \
+	$'\t\t\t\tr.NotYetBilledMicros += micros' \
+	$'\t\t\t\tr.NotYetBilledMicros += 0'
+run_case $'aws bill: two deliveries of one period are both read' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameBillLineInTwoFilesIsRefused$' \
+	$'two runs of the same month were both read' \
+	internal/connectors/awscur.go \
+	$'\t\t\tif other, ok := seen[id]; ok && !mine[id] {' \
+	$'\t\t\tif other, ok := seen[id]; false && ok && !mine[id] {'
+run_case $'aws bill: a door with no region matches a bill row with none' \
+	fail \
+	./internal/connectors \
+	$'^TestADoorWithNoRegionDoesNotMatchABillRowWithNoRegion$' \
+	$'was matched to a bill row with no region' \
+	internal/connectors/awscur.go \
+	$'\t\t\tk := key{agent, model, region, region == ""}' \
+	$'\t\t\tk := key{agent, model, region, false}'
+run_case $'aws bill: discounted usage is kept apart from usage' \
+	fail \
+	./internal/connectors \
+	$'^TestDiscountedUsageIsUsage$' \
+	$'want 1000' \
+	internal/connectors/awscur.go \
+	$'var curUsageTypes = map[string]bool{"Usage": true, "DiscountedUsage": true,' \
+	$'var curUsageTypes = map[string]bool{"Usage": true, "DiscountedUsageX": true,'
 run_case $'aws bill: a mapped role is not named as its agent' \
 	fail \
 	./internal/connectors \
@@ -6641,7 +6673,7 @@ run_case $'aws bill: a second import adds the bill again' \
 	fail \
 	./internal/connectors \
 	$'^TestTheBillFolderIsTheBillAndAReimportConverges$' \
-	$'aws-cur2' \
+	$'UNIQUE constraint' \
 	internal/connectors/awscur.go \
 	$'`DELETE FROM cur_lines WHERE connector=?`' \
 	$'`DELETE FROM cur_lines WHERE connector=? AND 0`'
@@ -6649,7 +6681,7 @@ run_case $'aws bill: a row in another currency is read' \
 	fail \
 	./internal/connectors \
 	$'^TestARefusedBillKeepsTheBillAlreadyRead$' \
-	$'EUR row was imported' \
+	$'not name the currency' \
 	internal/connectors/awscur.go \
 	$'\tif cur := opt(fields, "line_item_currency_code"); cur != "USD" {' \
 	$'\tif cur := opt(fields, "line_item_currency_code"); false && cur != "USD" {'
@@ -6699,8 +6731,8 @@ run_case $'aws bill: the CSV\'s total line carries the journal as the bill' \
 	$'^TestTheAWSReconciliationCSVKeepsAFormulaAsText$' \
 	$'the total line' \
 	internal/web/reconciliation.go \
-	$'\t\tconnectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.BillMicros),\n\t\tconnectors.MicrosExact(rec.GapMicros), "", rec.GatewayLatest' \
-	$'\t\tconnectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.GatewayMicros),\n\t\tconnectors.MicrosExact(rec.GapMicros), "", rec.GatewayLatest'
+	$'\t\tconnectors.MicrosExact(rec.BillMicros), connectors.MicrosExact(rec.GapMicros), "",' \
+	$'\t\tconnectors.MicrosExact(rec.GatewayMicros), connectors.MicrosExact(rec.GapMicros), "",'
 run_case $'aws bill: a reworded page introduction is not a fault' \
 	pass \
 	./internal/web \

@@ -114,6 +114,13 @@ const StatusNotBilledYet = "not billed yet"
 
 var curRegionRe = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
+// curUsageTypes are the line item types that are usage an agent made: on
+// demand, discounted, and covered by a Savings Plan (whose unblended cost is
+// the on-demand figure). Every other type (a credit, tax, a fee) is kept apart.
+var curUsageTypes = map[string]bool{"Usage": true, "DiscountedUsage": true, "SavingsPlanCoveredUsage": true}
+
+const curUsageTypesSQL = `('Usage','DiscountedUsage','SavingsPlanCoveredUsage')`
+
 type curConfig struct {
 	path          string
 	doors         map[string]string // door -> region ("" when not stated)
@@ -318,12 +325,28 @@ func readCURFolder(conf curConfig) (*curRead, error) {
 		return nil, err
 	}
 	out := &curRead{notRead: notRead, byType: map[string]money.Micros{}}
+	// A line identical in every field in two files is one month delivered
+	// twice (two export runs, or a sync that kept an old version), and read
+	// together they would count it twice. Within one file it is left alone.
+	seen := map[string]string{}
 	for _, f := range files {
+		from := len(out.lines)
 		if f.size > conf.maxFile {
 			return nil, fmt.Errorf("%s is %d bytes, over the max_file_mb limit", f.rel, f.size)
 		}
 		if err := readCURFile(conf, f, out); err != nil {
 			return nil, fmt.Errorf("%s: %w", f.rel, err)
+		}
+		mine := map[string]bool{}
+		for _, l := range out.lines[from:] {
+			id := strings.Join([]string{l.start, l.end, l.product, l.usageType, l.ltype,
+				strconv.FormatInt(int64(l.cost), 10), l.region, l.tagAgent, l.role, l.model}, "\x00")
+			if other, ok := seen[id]; ok && !mine[id] {
+				return nil, fmt.Errorf("%s row %d is the same bill line as one in %s: two deliveries of one "+
+					"period (two export runs, or a sync that kept an old version) would count it twice; keep "+
+					"one delivery per period in the folder", l.file, l.rowNo, other)
+			}
+			seen[id], mine[id] = f.rel, true
 		}
 		out.files++
 	}
@@ -412,7 +435,7 @@ func readCURFile(conf curConfig, f cloudFile, out *curRead) error {
 		}
 		l.file, l.rowNo, l.product = f.rel, rowNo, product
 		var ok bool
-		if l.ltype == "Usage" {
+		if curUsageTypes[l.ltype] {
 			s, ok1 := addMicros(int64(out.usage), int64(l.cost))
 			out.usage, ok = money.Micros(s), ok1
 		} else {
@@ -630,7 +653,11 @@ type AWSReconRow struct {
 	// journal did not record.
 	GatewayMicros, BillMicros, GapMicros int64
 	GatewayFallbackMicros                int64
-	GatewayCalls                         int
+	// NotYetBilledMicros is the part of GatewayMicros from calls after the
+	// last hour the bill's usage covers: in the journal, not yet in the bill,
+	// and left out of the gap and the status.
+	NotYetBilledMicros int64
+	GatewayCalls       int
 	// GatewayLast is the journal's last call, BillLast the last hour the
 	// bill's lines for this row cover, both RFC 3339 UTC or "".
 	GatewayLast, BillLast string
@@ -638,8 +665,6 @@ type AWSReconRow struct {
 	// covers, in whole hours; 0 when the bill has caught up.
 	LagHours int64
 	Status   string
-
-	gatewayFirst time.Time
 }
 
 // AWSReconciliation is the journal against the bill over one window.
@@ -647,6 +672,8 @@ type AWSReconciliation struct {
 	From, To                             string
 	Rows                                 []AWSReconRow
 	GatewayMicros, BillMicros, GapMicros int64
+	// NotYetBilledMicros is the window's journal after the bill's coverage.
+	NotYetBilledMicros int64
 	// OtherLineTypes are the bill's lines that are not usage (credits, tax,
 	// refunds), summed by type and kept apart: a credit pays the bill, it is
 	// not usage any agent made.
@@ -756,7 +783,12 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 	}
 	rec.From, rec.To = from, to
 
-	type key struct{ agent, model, region string }
+	// unstated marks the journal's side of a door with no region: it never
+	// equals a bill row's key, even one whose region is empty.
+	type key struct {
+		agent, model, region string
+		unstated             bool
+	}
 	rows := map[key]*AWSReconRow{}
 	doorsOf := map[key]map[string]bool{}
 	basesOf := map[key]map[string]bool{}
@@ -774,7 +806,7 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 	var coverage time.Time
 	if hasBill {
 		var maxEnd sql.NullString
-		if err := db.QueryRow(`SELECT MAX(usage_end) FROM cur_lines WHERE connector=?`, awsCURID).Scan(&maxEnd); err != nil {
+		if err := db.QueryRow(`SELECT MAX(usage_end) FROM cur_lines WHERE connector=? AND line_type IN `+curUsageTypesSQL, awsCURID).Scan(&maxEnd); err != nil {
 			return rec, err
 		}
 		if t, ok := parseStoredTime(maxEnd.String); ok {
@@ -794,7 +826,7 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 				q.Close()
 				return rec, err
 			}
-			if ltype != "Usage" {
+			if !curUsageTypes[ltype] {
 				s, ok := addMicros(rec.OtherLineTypes[ltype], micros)
 				if !ok {
 					q.Close()
@@ -807,7 +839,7 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 			if m, ok := conf.modelMap[model]; ok {
 				model = m
 			}
-			k := key{agent, model, region}
+			k := key{agent, model, region, false}
 			r := get(k)
 			s, ok := addMicros(r.BillMicros, micros)
 			if !ok {
@@ -845,7 +877,8 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 				q.Close()
 				return rec, err
 			}
-			k := key{agent, model, conf.doors[door]}
+			region := conf.doors[door]
+			k := key{agent, model, region, region == ""}
 			r := get(k)
 			s, ok := addMicros(r.GatewayMicros, micros)
 			if !ok {
@@ -856,10 +889,13 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 			r.GatewayFallbackMicros += fallback
 			r.GatewayCalls++
 			doorsOf[k][door] = true
-			if t, ok := parseStoredTime(ts); ok {
-				if r.gatewayFirst.IsZero() || t.Before(r.gatewayFirst) {
-					r.gatewayFirst = t
-				}
+			t, parsed := parseStoredTime(ts)
+			// A call at or after the last hour the bill's usage covers is not
+			// in the bill yet; with no bill read, no call is.
+			if coverage.IsZero() || (parsed && !t.Before(coverage)) {
+				r.NotYetBilledMicros += micros
+			}
+			if parsed {
 				if last, ok2 := parseStoredTime(r.GatewayLast); !ok2 || t.After(last) {
 					r.GatewayLast = t.Format(time.RFC3339)
 				}
@@ -890,15 +926,16 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 		}
 		sort.Strings(bases)
 		r.AgentBasis = strings.Join(bases, " and ")
-		r.GapMicros = r.GatewayMicros - r.BillMicros
-		behind := coverage
-		if t, ok := parseStoredTime(r.BillLast); ok {
-			behind = t
+		billed := r.GatewayMicros - r.NotYetBilledMicros
+		gap, okGap := subMicros(billed, r.BillMicros)
+		if !okGap {
+			return rec, errors.New("a row's gap is past what 64 bits can hold")
 		}
+		r.GapMicros = gap
 		if last, ok := parseStoredTime(r.GatewayLast); ok {
-			r.LagHours = lagHours(last, behind)
+			r.LagHours = lagHours(last, coverage)
 		}
-		if r.BillMicros == 0 && r.GatewayMicros > 0 && (coverage.IsZero() || !r.gatewayFirst.Before(coverage)) {
+		if billed == 0 && r.BillMicros == 0 && r.NotYetBilledMicros > 0 {
 			r.Status = StatusNotBilledYet
 		} else {
 			r.Status = reconStatus(true, r.BillMicros, r.GapMicros, conf.tolCents, conf.tolBP)
@@ -906,13 +943,18 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 		var okB, okG bool
 		rec.BillMicros, okB = addMicros(rec.BillMicros, r.BillMicros)
 		rec.GatewayMicros, okG = addMicros(rec.GatewayMicros, r.GatewayMicros)
+		rec.NotYetBilledMicros += r.NotYetBilledMicros // at most GatewayMicros, already checked
 		if !okB || !okG {
 			return rec, errors.New("the window's totals add up past what 64 bits can hold")
 		}
 		rec.Counts[r.Status]++
 		rec.Rows = append(rec.Rows, *r)
 	}
-	rec.GapMicros = rec.GatewayMicros - rec.BillMicros
+	gap, okGap := subMicros(rec.GatewayMicros-rec.NotYetBilledMicros, rec.BillMicros)
+	if !okGap {
+		return rec, errors.New("the window's gap is past what 64 bits can hold")
+	}
+	rec.GapMicros = gap
 	sort.Slice(rec.Rows, func(i, j int) bool {
 		a, b := rec.Rows[i], rec.Rows[j]
 		if a.Agent != b.Agent {
@@ -921,10 +963,22 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 		if a.Model != b.Model {
 			return a.Model < b.Model
 		}
-		return a.Region < b.Region
+		if a.Region != b.Region {
+			return a.Region < b.Region
+		}
+		return len(a.Doors) > len(b.Doors)
 	})
 	rec.Empty = len(rec.Rows) == 0 && len(rec.OtherLineTypes) == 0
 	return rec, nil
+}
+
+// subMicros is a - b, or false when it does not fit in 64 bits.
+func subMicros(a, b int64) (int64, bool) {
+	c := a - b
+	if (b > 0 && c > a) || (b < 0 && c < a) {
+		return 0, false
+	}
+	return c, true
 }
 
 // billAgent is the agent a bill row names, and how it was found.

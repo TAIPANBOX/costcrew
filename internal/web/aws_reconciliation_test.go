@@ -39,7 +39,10 @@ func awsReconStore(t *testing.T, h *harness) {
 	if err := connectors.EnsureFocusSchema(db); err != nil {
 		t.Fatal(err)
 	}
-	for i, c := range []struct{ ts, agent string; micros int64 }{
+	for i, c := range []struct {
+		ts, agent string
+		micros    int64
+	}{
 		{"2026-12-10T09:00:00Z", "agent://lab.example/costcrew/runner-a", 1050},
 		{"2026-12-11T06:00:00Z", "agent://lab.example/costcrew/runner-b", 700},
 	} {
@@ -105,12 +108,13 @@ func TestTheAWSReconciliationCSVKeepsAFormulaAsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(recs[0], ",") != "agent,agent_basis,doors,model,region,gateway_usd,bill_usd,gap_usd,status,gateway_last,bill_last,lag_hours" {
+	if strings.Join(recs[0], ",") != "agent,agent_basis,doors,model,region,gateway_usd,not_yet_billed_usd,bill_usd,gap_usd,status,gateway_last,bill_last,lag_hours,gateway_fallback_usd" {
 		t.Errorf("header: %v", recs[0])
 	}
 	last := recs[len(recs)-1]
-	if last[0] != "total" || last[5] != "0.001750" || last[6] != "0.031300" || last[7] != "-0.029550" {
-		t.Errorf("the total line is %v, want journal 0.001750, bill 0.031300, gap -0.029550", last)
+	if last[0] != "total" || last[5] != "0.001750" || last[6] != "0.000700" || last[7] != "0.031300" || last[8] != "-0.030250" {
+		t.Errorf("the total line is %v, want journal 0.001750 of which 0.000700 not yet billed, bill 0.031300, "+
+			"gap -0.030250", last)
 	}
 	for _, r := range recs {
 		if r[3] == "=HYPERLINK(1)" {

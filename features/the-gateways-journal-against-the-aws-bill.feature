@@ -130,3 +130,35 @@ Feature: The gateway's journal set beside the AWS bill
     Given a viewer
     When the viewer opens the page and the CSV
     Then both are served
+
+  # @test:TestABillsMonthlyLineDoesNotStretchItsCoverage
+  Scenario: A monthly line does not stretch what the bill covers
+    Given a bill with a Tax line that runs to the end of the month
+    When the reconciliation is built
+    Then the bill covers through the last hour of its usage, not the month's end
+    And a call after that hour is not billed yet, with its lag
+
+  # @test:TestCallsTheBillHasNotReachedAreKeptApartFromTheBilledPart
+  Scenario: Calls the bill has not reached are kept out of the gap
+    Given an agent whose calls of yesterday are in the bill and whose calls of today are not
+    When the reconciliation is built
+    Then today's calls are shown as not in the bill yet
+    And the gap and the status compare the bill with yesterday's calls alone
+
+  # @test:TestTheSameBillLineInTwoFilesIsRefused
+  Scenario: Two deliveries of one period are refused, not counted twice
+    Given two export runs of the same month in the bill folder
+    When the connector imports
+    Then the import is refused naming both files
+
+  # @test:TestDiscountedUsageIsUsage
+  Scenario: Discounted usage is usage
+    Given a bill line of discounted usage
+    When the reconciliation is built
+    Then it is read as usage an agent made
+
+  # @test:TestADoorWithNoRegionDoesNotMatchABillRowWithNoRegion
+  Scenario: A door with no region never matches a bill row with no region
+    Given a door with no region stated and bill rows with no region
+    When the reconciliation is built
+    Then the journal and the bill stay on separate rows
