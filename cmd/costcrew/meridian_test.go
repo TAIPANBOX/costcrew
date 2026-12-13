@@ -136,6 +136,27 @@ func TestTheMeridianEstateIsBuiltAndHeldToTheScenario(t *testing.T) {
 			t.Errorf("%s: team %q caused by %q (%s), handled by %q", c.id, team, by, kind, handler)
 		}
 	}
+	// The queue reads like a bank's: fifteen to twenty findings over the
+	// fourteen months, three to five open, a couple dismissed with reasons,
+	// and each found the morning after its day.
+	var total, open, dismissed int
+	_ = db.QueryRow(`SELECT COUNT(*), SUM(state IN ('open','triaged')), SUM(state='dismissed') FROM anomalies`).Scan(&total, &open, &dismissed)
+	if total < 15 || total > 20 || open < 3 || open > 5 || dismissed < 2 {
+		t.Errorf("%d findings, %d open, %d dismissed; a bank's year is 15-20, 3-5 open, a couple dismissed", total, open, dismissed)
+	}
+	for id, want := range map[string]string{"CC-A-1207": "2026-12-03T06:00:00Z", "CC-A-1205": "2026-12-06T06:00:00Z"} {
+		var at string
+		_ = db.QueryRow(`SELECT detected_at FROM anomalies WHERE id=?`, id).Scan(&at)
+		if at != want {
+			t.Errorf("%s detected at %q, want the morning after its day, %s", id, at, want)
+		}
+	}
+	var unclosed int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM anomalies WHERE state IN ('accepted','dismissed')
+		AND (closed_at IS NULL OR closed_at <= detected_at)`).Scan(&unclosed)
+	if unclosed > 0 {
+		t.Errorf("%d closed findings have no close after their detection", unclosed)
+	}
 	var heroRuns, routines int
 	_ = db.QueryRow(`SELECT COUNT(DISTINCT run_id) FROM ai_calls WHERE agent=?`, p.HeroID).Scan(&heroRuns)
 	_ = db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE goal LIKE 'Routine:%'`).Scan(&routines)

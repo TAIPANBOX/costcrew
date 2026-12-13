@@ -658,6 +658,9 @@ func run(addr, dir string, scfg stack.Config, gatewayURL, gatewayOpenAIURL strin
 					}
 				}
 			}
+			if _, err := finops.SeedOutcomes(st.DB(), p); err != nil {
+				return fmt.Errorf("seeding the business outcomes: %w", err)
+			}
 			if n, err := crew.SeedRoutines(st.DB()); err != nil {
 				return fmt.Errorf("seeding the routines: %w", err)
 			} else if n > 0 {

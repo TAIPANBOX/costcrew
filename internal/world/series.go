@@ -140,6 +140,43 @@ type Row struct {
 // every machine and does not depend on the order the generator walks it. A
 // sequential PRNG would tie the value to iteration order, which is exactly the
 // defect found in the original's budget seeding.
+// quietNoise is the day-to-day variation of an estate sized like a bank
+// (meridian): a flat draw whose width is a small part of how far the series'
+// own growth moves it in four weeks, so a 28-day baseline's spread is mostly
+// its trend and an ordinary day sits inside it.
+//
+// The default estate's draw is a fixed fraction of the level, independent day
+// to day. On a series of a few hundred dollars a day its ordinary days stay
+// under the detector's 50.00 floor; on a bank's series of thousands they do
+// not, and the median absolute deviation of eight weekend days, which is often
+// small by chance, turned several plain days a year per series into findings:
+// 229 on the first build of this estate, against the 15 to 20 a bank's
+// FinOps team would expect to triage over a year.
+// weekRhythm is the bank's week: Mondays carry the weekend's queue, Fridays
+// wind down, Saturday runs the batch Sunday does not. A fixed rhythm gives a
+// 28-day baseline a real spread without a single day that is unusual for its
+// weekday, so a slow change of trend stays inside it and a planted move does
+// not.
+var weekRhythm = [7]float64{0.97, 1.04, 1.01, 0.99, 1.02, 0.96, 1.03}
+
+func quietNoise(key string, day time.Time, growth float64) float64 {
+	width := 0.15 * growth / 13 // a seventh of four weeks of growth
+	return width * (2*float64(noiseBits(key, day)&0xffffffff)/float64(1<<32) - 1)
+}
+
+func noiseBits(key string, day time.Time) uint64 {
+	h := fnv.New64a()
+	h.Write([]byte(key))
+	h.Write([]byte(day.Format("2006-01-02")))
+	x := h.Sum64()
+	x ^= x >> 30
+	x *= 0xbf58476d1ce4e5b9
+	x ^= x >> 27
+	x *= 0x94d049bb133111eb
+	x ^= x >> 31
+	return x
+}
+
 func noise(key string, day time.Time) float64 {
 	h := fnv.New64a()
 	h.Write([]byte(key))
@@ -268,7 +305,11 @@ func (s Series) day(d, first time.Time, events []Event, key string) Row {
 		level *= 1.35
 	}
 
-	level *= 1 + s.Noise*noise(key, d)
+	if current.quietNoise {
+		level *= weekRhythm[d.Weekday()] * (1 + quietNoise(key, d, s.Growth))
+	} else {
+		level *= 1 + s.Noise*noise(key, d)
+	}
 
 	iso := d.Format("2006-01-02")
 	for _, e := range events {

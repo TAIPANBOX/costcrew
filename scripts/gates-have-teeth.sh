@@ -6929,6 +6929,22 @@ run_case $'meridian: the shared AI platform at another rate' \
 	internal/world/meridian.go \
 	$'const sharedAIRate = 0.062' \
 	$'const sharedAIRate = 0.072'
+run_case $'meridian: unit economics stays at crawl with outcomes connected' \
+	fail \
+	./internal/finops \
+	$'^TestBusinessOutcomesMakeCostPerOutcomeComputable$' \
+	$'unit economics at level' \
+	internal/finops/kpi.go \
+	$'		c.Level = 2' \
+	$'		c.Level = 1'
+run_case $'meridian: the bank estate falls back to the triangular draw' \
+	fail \
+	./cmd/costcrew \
+	$'^TestTheMeridianEstateIsBuiltAndHeldToTheScenario$' \
+	$'findings,' \
+	internal/world/meridian.go \
+	$'noiseByModel: true, quietNoise: true,' \
+	$'noiseByModel: true, quietNoise: false,'
 run_case $'meridian: a planted finding under its generated id' \
 	fail \
 	./internal/anomaly \

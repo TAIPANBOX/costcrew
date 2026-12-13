@@ -79,5 +79,16 @@ Feature: A second seeded estate, a bank's AI agents, chosen at start
     When its store is read back
     Then December AI charges per team are the agents' month to date, the
       closed months are frozen per unit, CC-A-1207 and CC-A-1205 are attributed
-      to their agents and handled by the AI spend watcher, the routines are on
-      the board, and the same folder refuses to start under the default estate
+      to their agents and handled by the AI spend watcher, the queue holds
+      fifteen to twenty findings with three to five open and a couple
+      dismissed, each found the morning after its day and closed after that,
+      the routines are on the board, and the same folder refuses to start
+      under the default estate
+
+  @test:TestBusinessOutcomesMakeCostPerOutcomeComputable
+  Scenario: The units' business outcomes make the cost per outcome real
+    Given the bank's estate with its units' outcome feed
+    When the KPIs and the maturity ladder are read for December
+    Then each unit's AI cost per outcome is the scenario's beside the cost of
+      the same work by people, the cost-per-outcome KPI reports a number, and
+      unit economics stands at walk

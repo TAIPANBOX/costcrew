@@ -56,6 +56,7 @@ type estateState struct {
 	licenceRenews  map[string]string
 	commitments    []commitmentRow
 	noiseByModel   bool
+	quietNoise     bool
 	post           func([]Row) []Row
 	profile        *Profile
 }

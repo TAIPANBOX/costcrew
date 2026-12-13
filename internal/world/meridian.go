@@ -443,7 +443,7 @@ func meridianState() *estateState {
 	r := meridianScenario()
 	s := &estateState{
 		name: MeridianEstate, desks: append([]Desk(nil), defaultDesks()...),
-		firstDay: meridianFirstDay, lastDay: p.AsOf, noiseByModel: true, profile: p,
+		firstDay: meridianFirstDay, lastDay: p.AsOf, noiseByModel: true, quietNoise: true, profile: p,
 	}
 	for _, u := range p.Units {
 		for _, t := range u.Teams {
@@ -592,6 +592,21 @@ func meridianPlanted(r *rawScenario, p *Profile) []Event {
 			ID: "E08", Source: "saas", Team: "support", Service: "Zendesk",
 			Day: "2026-09-01", Shape: Step, Factor: 1.4, Excess: usd(23_000), Detect: true,
 			Why: "Seats bought for a contact-centre hiring wave that slipped. Money in unused licences.",
+		},
+		{
+			ID: "E09", Source: "aws", Team: "kyc-aml", Service: "Amazon EC2",
+			Day: "2026-07-14", Shape: Spike, Factor: 2.4, Excess: usd(2_600), Detect: true,
+			Why: "A sanctions-list re-screening backfill ran on on-demand instances instead of the reserved fleet.",
+		},
+		{
+			ID: "E10", Source: "azure", Team: "data", Service: "Azure Synapse",
+			Day: "2026-04-20", Shape: Step, Factor: 1.35, Excess: usd(23_000), Detect: true,
+			Why: "A dedicated SQL pool scaled up for quarter-end reporting was never scaled back down.",
+		},
+		{
+			ID: "E11", Source: "gcp", Team: "fraud", Service: "Compute Engine",
+			Day: "2026-12-09", Shape: Spike, Factor: 2.1, Excess: usd(1_900), Detect: true,
+			Why: "A fraud-model retraining job failed on its last step and retried for nine hours on GPU nodes.",
 		},
 
 		// The five that must NOT be reported.
@@ -877,32 +892,26 @@ func meridianAITargets(rows []Row, idx map[seriesID][]int, order []seriesID, p *
 					members = append(members, k)
 				}
 			}
+			// Every series of the unit takes its share of the unit's month
+			// by its December rate seen through its own raw shape: a series
+			// on a stepped line has a December inflated by the step, and
+			// raw(month)/raw(December) takes the step back out, so its
+			// October and November sit at its level before the step. Each
+			// series then follows its unit's month-to-month path, smoothly;
+			// giving the stepped line its raw share first and the rest of
+			// the unit the remainder made the other series swing 50% in a
+			// month and the detector report the seams.
 			left := row.AISpend
-			var freeW float64
-			for _, k := range members {
-				if stepped[k.Team+"|"+k.Service] {
-					rd := raw(k, dec)
-					t := money.Cents(0)
-					if rd > 0 {
-						t = money.Cents(math.Round(float64(decT[k]) * raw(k, cm.Month) / rd))
-					}
-					out[k][cm.Month] = t
-					left -= t
-				} else {
-					freeW += float64(decT[k]) * raw(k, cm.Month) / math.Max(raw(k, dec), 1)
-				}
+			var sumW float64
+			ws := make([]float64, len(members))
+			for j, k := range members {
+				ws[j] = float64(decT[k]) * raw(k, cm.Month) / math.Max(raw(k, dec), 1)
+				sumW += ws[j]
 			}
 			var placed money.Cents
-			var free []seriesID
-			for _, k := range members {
-				if !stepped[k.Team+"|"+k.Service] {
-					free = append(free, k)
-				}
-			}
-			for j, k := range free {
-				w := float64(decT[k]) * raw(k, cm.Month) / math.Max(raw(k, dec), 1)
-				t := money.Cents(math.Round(float64(left) * w / math.Max(freeW, 1)))
-				if j == len(free)-1 {
+			for j, k := range members {
+				t := money.Cents(math.Round(float64(left) * ws[j] / math.Max(sumW, 1)))
+				if j == len(members)-1 {
 					t = left - placed
 				}
 				out[k][cm.Month] = t
@@ -944,17 +953,37 @@ func fitSeries(rows []Row, ix []int, a anchors, lastDay string) {
 	for n, i := range ix {
 		base[n] = float64(rows[i].Billed)
 	}
+	// The factor is a polynomial in time with one coefficient per anchored
+	// month, solved so each month's sum is its anchor: smooth through the
+	// fitted months, with no seam at a month's edge for the detector to
+	// read as a change of trend. Before the first fitted month it carries
+	// on from that month's start with the same value and slope, the slope
+	// fading over a month, so the history joins it without a kink.
+	// (Joining month centres by straight lines, or by smoothstep, put a
+	// corner or a hump at every centre; with a bank's flat day-to-day
+	// variation each one was a finding.)
+	t0 := float64(day(months[0] + "-01").Unix())
+	const monthSecs = 30 * 86400.0
+	const fade = 1.0 // months
+	basis := func(q int, t float64) float64 {
+		u := (t - t0) / monthSecs
+		if u >= 0 {
+			return math.Pow(u, float64(q))
+		}
+		switch q {
+		case 0:
+			return 1
+		case 1:
+			return fade * (math.Exp(u/fade) - 1)
+		}
+		return 0
+	}
 	factor := func(t float64) float64 {
-		if t <= centre[0] {
-			return k[0]
+		var f float64
+		for q := range k {
+			f += k[q] * basis(q, t)
 		}
-		for j := 1; j < len(centre); j++ {
-			if t <= centre[j] {
-				w := (t - centre[j-1]) / (centre[j] - centre[j-1])
-				return k[j-1]*(1-w) + k[j]*w
-			}
-		}
-		return k[len(k)-1]
+		return f
 	}
 	ts := make([]float64, len(ix))
 	for n, i := range ix {
