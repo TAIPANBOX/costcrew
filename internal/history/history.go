@@ -138,6 +138,29 @@ func seedAnomalyDecisions(db *sql.DB, rec anomaly.Recorder, c *Counts) error {
 		}
 		analyst := who[pick(a.ID+"|who", len(who))]
 
+		// A finding the estate planted under its own name (meridian's
+		// CC-A-1207 and CC-A-1205) was worked by the analyst the scenario
+		// names, with the scenario's own explanation: the step stays
+		// explained and waits for a person, the cache incident was fixed and
+		// its answer accepted.
+		if e, ok := plantedByAnomalyID(a.ID); ok {
+			if err := anomaly.Assign(db, a.ID, plantedAnalyst, rec); err != nil {
+				return err
+			}
+			c.Triaged++
+			if err := anomaly.Explain(db, a.ID, e.Why, rec); err != nil {
+				return err
+			}
+			c.Explained++
+			if e.Shape != world.Step {
+				if err := anomaly.Accept(db, a.ID, e.Why, rec); err != nil {
+					return err
+				}
+				c.Accepted++
+			}
+			continue
+		}
+
 		// One in six is left untouched, because a queue nobody is behind on is
 		// not a queue either.
 		if pick(a.ID+"|open", 6) == 0 {
@@ -361,3 +384,16 @@ func seedComments(db *sql.DB, c *Counts) error {
 // Now is here so a caller can stamp a run without this package reaching for
 // the wall clock in the middle of a deterministic seeding.
 func Now() string { return time.Now().UTC().Format("2006-01-02") }
+
+// plantedAnalyst is the AI desk analyst the meridian estate names as the one
+// that explains its agent-caused findings.
+const plantedAnalyst = "ai-spend-watch"
+
+func plantedByAnomalyID(id string) (world.Event, bool) {
+	for _, e := range world.Planted {
+		if e.AnomalyID != "" && e.AnomalyID == id {
+			return e, true
+		}
+	}
+	return world.Event{}, false
+}

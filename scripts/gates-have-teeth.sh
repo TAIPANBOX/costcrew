@@ -6912,6 +6912,32 @@ run_case $'spend signals: the reading guide reworded is not a fault' \
 	$'They are evidence, not a finding.' \
 	$'They are evidence and decide nothing.'
 
+# Invariant 117: the meridian estate is held to its scenario.
+run_case $'meridian: the hero carries none of its own step' \
+	fail \
+	./internal/world \
+	$'^TestMeridianGatewayCallsAddUpToEveryAgentAndTheLedger$' \
+	$'the excess is not on it' \
+	internal/world/gateway.go \
+	$'				causeID, causeMTD = a.ID, float64(a.MTD)' \
+	$'				othersMTD += float64(a.MTD)'
+run_case $'meridian: the shared AI platform at another rate' \
+	fail \
+	./internal/world \
+	$'^TestMeridianClosedMonthsAreTheScenariosUnitSpend$' \
+	$'' \
+	internal/world/meridian.go \
+	$'const sharedAIRate = 0.062' \
+	$'const sharedAIRate = 0.072'
+run_case $'meridian: a planted finding under its generated id' \
+	fail \
+	./internal/anomaly \
+	$'^TestMeridianPlantedFindingsKeepTheirNamesAndTheirAgents$' \
+	$'is not stored under its own name' \
+	internal/anomaly/anomaly.go \
+	$'				ID:         idFor(k, f.Day),' \
+	$'				ID:         ID(k.Source, k.Team, k.Service, f.Day, RuleVersion),'
+
 # The coverage-floor cases are not run_case mutations, take about a second,
 # and run once per teeth run: unsharded, or in shard 1.
 if [ -z "${TEETH_LIST:-}" ] && { [ -z "${TEETH_SHARD:-}" ] || [ "${TEETH_SHARD%%/*}" = 1 ]; }; then

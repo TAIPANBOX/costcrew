@@ -12,7 +12,11 @@ import (
 // The estate spans fourteen and a half months, which is what makes a
 // year-on-year comparison possible and a twelve-month commitment expire
 // inside the window.
-const (
+//
+// Variables rather than constants since the meridian estate (estate.go): a
+// second seeded estate runs to a different day, and Use swaps both before
+// anything reads them. Nothing assigns them except Use.
+var (
 	FirstDay = "2025-06-01"
 	LastDay  = "2026-08-15"
 )
@@ -169,22 +173,40 @@ type Shared struct {
 	Day      int // day of the month it lands on
 }
 
-var SharedCosts = []Shared{
-	{"aws", "Savings Plan", "Purchase", money.Cents(420_000), 1},
-	{"aws", "Reserved Instances", "Purchase", money.Cents(180_000), 1},
-	{"aws", "Tax", "Tax", money.Cents(96_000), 28},
-	{"aws", "Enterprise Discount", "Credit", money.Cents(-140_000), 28},
-	{"gcp", "Committed Use Discount", "Purchase", money.Cents(260_000), 1},
-	{"gcp", "Tax", "Tax", money.Cents(52_000), 28},
-	{"azure", "Reservations", "Purchase", money.Cents(150_000), 1},
-	{"azure", "Tax", "Tax", money.Cents(38_000), 28},
-	{"onprem", "Depreciation", "Purchase", money.Cents(310_000), 1},
-	{"saas", "Annual platform fee", "Purchase", money.Cents(88_000), 15},
+var SharedCosts = defaultSharedCosts()
+
+func defaultSharedCosts() []Shared {
+	return []Shared{
+		{"aws", "Savings Plan", "Purchase", money.Cents(420_000), 1},
+		{"aws", "Reserved Instances", "Purchase", money.Cents(180_000), 1},
+		{"aws", "Tax", "Tax", money.Cents(96_000), 28},
+		{"aws", "Enterprise Discount", "Credit", money.Cents(-140_000), 28},
+		{"gcp", "Committed Use Discount", "Purchase", money.Cents(260_000), 1},
+		{"gcp", "Tax", "Tax", money.Cents(52_000), 28},
+		{"azure", "Reservations", "Purchase", money.Cents(150_000), 1},
+		{"azure", "Tax", "Tax", money.Cents(38_000), 28},
+		{"onprem", "Depreciation", "Purchase", money.Cents(310_000), 1},
+		{"saas", "Annual platform fee", "Purchase", money.Cents(88_000), 15},
+	}
 }
 
 // Generate builds the whole estate: every series, every day, with the planted
 // events applied on top, plus the shared costs that belong to nobody.
+//
+// The default estate is exactly the raw generation. An estate that is fitted
+// to figures somebody else already published (meridian, estate.go) carries a
+// post step that scales its series onto those figures; the shape the
+// planted events give a series survives the scaling, because a series is
+// only ever multiplied by a smooth factor, never edited day by day.
 func Generate() []Row {
+	rows := generateRaw()
+	if current.post != nil {
+		rows = current.post(rows)
+	}
+	return rows
+}
+
+func generateRaw() []Row {
 	first, _ := time.Parse("2006-01-02", FirstDay)
 	last, _ := time.Parse("2006-01-02", LastDay)
 
@@ -198,8 +220,16 @@ func Generate() []Row {
 	for _, s := range Catalogue {
 		key := s.Source + "|" + s.Team + "|" + s.Service
 		events := byKey[key]
+		// Two series may share a key when an estate splits one service by
+		// model (meridian's AI desk); their noise must still differ, or the
+		// models of one team would move in lockstep. The default estate has
+		// one series per key and keeps its noise, and so its numbers.
+		nk := key
+		if current.noiseByModel && s.Model != "" {
+			nk = key + "|" + s.Model
+		}
 		for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-			out = append(out, s.day(d, first, events, key))
+			out = append(out, s.day(d, first, events, nk))
 		}
 	}
 
@@ -285,6 +315,17 @@ func unitRate(unit, model string) float64 {
 			return 640 // about 15.60 per million
 		case "gpt-mini":
 			return 2000 // about 5.00 per million
+		// The meridian estate's models, blended input and output.
+		case "claude-opus-5-5":
+			return 700
+		case "claude-sonnet-5-5":
+			return 1700
+		case "claude-haiku-5-5":
+			return 5000
+		case "gpt-5.4":
+			return 2000
+		case "gpt-5.4-mini":
+			return 9000
 		}
 		return 640
 	case "hours":
@@ -361,6 +402,9 @@ func Drivers() []Driver {
 		// The weekly training window is the case that distinguishes "expected"
 		// from "explained": it covers a range and repeats.
 		if e.ID == "N05" || e.ID == "N04" {
+			kind, start, end = "recurring", FirstDay, LastDay
+		}
+		if e.Recurring {
 			kind, start, end = "recurring", FirstDay, LastDay
 		}
 		// Source is the DESK, the same meaning the live apply path gives the

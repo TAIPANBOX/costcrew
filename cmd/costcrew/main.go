@@ -40,6 +40,11 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8321", "listen address; loopback by default, put a proxy in front for TLS and set -behind-tls")
 	dir := flag.String("data", ".", "directory for the database, the journal and the signing key")
+	estateName := flag.String("estate", world.EstateEnvDefault(),
+		"which seeded estate a fresh store is built from: default, or meridian (a bank's AI agents, "+
+			"on the scenario the stack's other consoles are filled from). Read when the store is "+
+			"first built; a store keeps the estate it was built from and refuses to start under "+
+			"another. Falls back to COSTCREW_ESTATE.")
 
 	// Invariant 49. -addr's own help text says to put a proxy in front for
 	// TLS; in that shape this process only ever sees plain HTTP on loopback,
@@ -176,6 +181,12 @@ func main() {
 	weak := flag.Bool("allow-weak-password", false, "let -set-password set a password below the minimum, for a local demo account")
 	rebuild := flag.Bool("rebuild-fixture", false, "drop the seeded estate, crew and history and build them again, then serve")
 	flag.Parse()
+
+	// Before anything reads the estate: every seed, page and test reads it
+	// through the world package's variables, and Use is what sets them.
+	if err := world.Use(*estateName); err != nil {
+		log.Fatalf("costcrew: -estate: %v", err)
+	}
 
 	if *setPw != "" {
 		if err := setPassword(*dir, *setPw, *setRole, *weak); err != nil {
@@ -388,6 +399,12 @@ func run(addr, dir string, scfg stack.Config, gatewayURL, gatewayOpenAIURL strin
 	// Seeded once, never rebuilt: an existing estate is somebody's work, and a
 	// start-up that quietly regenerates it destroys whatever was recorded
 	// against those numbers.
+	// A store keeps the estate it was built from. Starting it under another
+	// would seed the second estate's analysts, owners and budgets beside the
+	// first one's ledger, and nothing on any page would say so.
+	if err := estate.CheckName(st.DB(), world.Name()); err != nil {
+		return err
+	}
 	rows, err := estate.Seed(st.DB())
 	if err != nil {
 		return fmt.Errorf("building the estate: %w", err)
@@ -401,6 +418,17 @@ func run(addr, dir string, scfg stack.Config, gatewayURL, gatewayOpenAIURL strin
 	// imported anything still needs the column and the table to exist.
 	if err := connectors.EnsureFocusSchema(st.DB()); err != nil {
 		return fmt.Errorf("ensuring the FOCUS reader's schema: %w", err)
+	}
+	// An estate that carries the gateway's own export for its open month
+	// (meridian) has it written in once, when the estate is first built,
+	// the way an import would: the run grain and the AI desk's ledger for
+	// that month are then one record.
+	if rows > 0 {
+		if n, err := connectors.SeedEstateCalls(st.DB(), world.GatewayCalls()); err != nil {
+			return fmt.Errorf("seeding the gateway export: %w", err)
+		} else if n > 0 {
+			log.Printf("CostCrew: %d gateway calls for %s's open month", n, world.Name())
+		}
 	}
 	// recommendations, unconditionally: the optimizer's own packet section
 	// and the /rightsizing page both read it on every render regardless of
@@ -617,6 +645,25 @@ func run(addr, dir string, scfg stack.Config, gatewayURL, gatewayOpenAIURL strin
 		// that were frozen and later scored, explainers in review, and a
 		// conversation on the board. Every part of it checks first whether it has
 		// already run, so a restart never moves a decision somebody made.
+		// The estate's own closed months and routines, when it has them
+		// (meridian): its chargeback months are closed as the scenario
+		// closed them, and its FinOps routines are on the board.
+		if p := world.Current(); p != nil {
+			for _, m := range p.ClosedMonths() {
+				if closed, err := finops.IsClosed(st.DB(), m); err != nil {
+					return err
+				} else if !closed {
+					if err := finops.Close(st.DB(), m, p.Owners[0]); err != nil {
+						return fmt.Errorf("closing %s: %w", m, err)
+					}
+				}
+			}
+			if n, err := crew.SeedRoutines(st.DB()); err != nil {
+				return fmt.Errorf("seeding the routines: %w", err)
+			} else if n > 0 {
+				log.Printf("CostCrew: %d routine runs on the board", n)
+			}
+		}
 		if hc, err := history.Seed(st.DB(), rec); err != nil {
 			return fmt.Errorf("seeding the history: %w", err)
 		} else if hc.Triaged+hc.Forecasts+hc.Explainers+hc.Comments > 0 {
