@@ -67,3 +67,22 @@ func TestBusinessOutcomesMakeCostPerOutcomeComputable(t *testing.T) {
 		}
 	}
 }
+
+// A store with no outcomes connected keeps the KPI honest: no table, no
+// rows and a unit with no outcomes all read as nothing to divide by.
+func TestNoOutcomesConnectedComputesNothing(t *testing.T) {
+	db := kpiDB(t)
+	us, err := finops.OutcomesByUnit(db, "2026-12")
+	if err != nil || us != nil {
+		t.Fatalf("no table: %v, %v", us, err)
+	}
+	if got := (finops.UnitOutcome{AICost: 500}).AIPerOutcome(); got != 0 {
+		t.Errorf("a unit with no outcomes costs %v per outcome", got)
+	}
+	if n, err := finops.SeedOutcomes(db, nil); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	if us, _ := finops.OutcomesByUnit(db, "2026-12"); len(us) != 0 {
+		t.Errorf("an estate with no scenario seeded %d units", len(us))
+	}
+}

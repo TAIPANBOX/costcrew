@@ -84,7 +84,7 @@ health path passed.
 ## Gates
 
 ```sh
-go test ./...                        # 2028 tests, 33 packages
+go test ./...                        # 2037 tests, 33 packages
 ./scripts/gates-have-teeth.sh        # 729 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
 ./scripts/teeth-shards-cover-every-case.sh  # the shards partition the cases: none missing, none twice; with no N, also what ci.yml runs and the plan
 ./scripts/teeth-plan.sh 8 [LOG...]  # remake scripts/teeth-shard-plan.tsv from the seconds in green teeth logs (CI logs work)
@@ -97,7 +97,7 @@ govulncheck ./...                    # CI runs it, pinned at v1.8.0; reports onl
 staticcheck ./...                    # CI runs it, pinned at 2026.2.1, and refused PR #19 on two findings the list above never asked for; a staticcheck built for an older Go cannot read this module, so on such a machine CI is the only place it runs
 ```
 
-Invariant 117 (a second seeded estate, the meridian bank, chosen with `-estate` / `COSTCREW_ESTATE`, held to its scenario) added 11 tests (`internal/world/meridian_test.go`, 7; `internal/detect/scored_meridian_test.go`, 1; `internal/anomaly/meridian_test.go`, 1; `internal/finops/outcomes_test.go`, 1; `cmd/costcrew/meridian_test.go`, 1), 5 `gates-have-teeth.sh` cases (5 `fail`), 11 scenarios (`features/a-second-estate-a-bank.feature`, new), one flag and its environment twin and no route: 2017 -> 2028 tests by `grep -c '^func Test'` (the block's 2017 was measured before main's last merges), 724 -> 729 cases, 735 -> 746 scenarios.
+Invariant 117 (a second seeded estate, the meridian bank, chosen with `-estate` / `COSTCREW_ESTATE`, held to its scenario) added 18 tests (`internal/world/meridian_test.go`, 8; `internal/detect/scored_meridian_test.go`, 1; `internal/anomaly/meridian_test.go`, 1; `internal/finops/outcomes_test.go`, 2; `internal/history/meridian_test.go`, 1; `internal/estate/checkname_test.go`, 2; `internal/connectors/estatecalls_test.go`, 1; `internal/crew/owners_meridian_test.go`, 1; `cmd/costcrew/meridian_test.go`, 1), 5 `gates-have-teeth.sh` cases (5 `fail`), 11 scenarios (`features/a-second-estate-a-bank.feature`, new), one flag and its environment twin and no route: 2017 -> 2037 tests by `grep -c '^func Test'` (the block's 2017 was measured before main's last merges), 724 -> 729 cases, 735 -> 746 scenarios.
 
 Invariant 116 (an AI-desk anomaly's triage carries the gateway's own signals: a runaway agent, a change of price, a misconfiguration and a key used from a new source told apart; counts alone wherever names may not go) added 27 tests (`internal/finops/spend_signals_test.go`, 12; `internal/finops/spend_signals_review_test.go`, 10; `internal/deliver/spend_signals_test.go`, 4; `internal/typryx/spend_signals_test.go`, 1), 21 `gates-have-teeth.sh` cases (20 `fail`, 1 `pass`), 26 scenarios (`features/the-gateways-signals-for-an-ai-anomaly.feature`, new), one section header on invariant 70's inventory and no route: 1990 -> 2017 tests, 33 packages unchanged, 703 -> 724 cases, 709 -> 735 scenarios (measured after merging invariant 115).
 

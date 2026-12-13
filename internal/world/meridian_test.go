@@ -251,3 +251,17 @@ func TestMeridianGatewayCallsAddUpToEveryAgentAndTheLedger(t *testing.T) {
 		t.Errorf("incident runs in the export: injection %v, loop %v", injection, loop)
 	}
 }
+
+func TestTheEstateFlagFallsBackToItsVariable(t *testing.T) {
+	t.Setenv(world.EstateEnv, "")
+	if got := world.EstateEnvDefault(); got != world.DefaultEstate {
+		t.Errorf("unset: %q", got)
+	}
+	t.Setenv(world.EstateEnv, " meridian ")
+	if got := world.EstateEnvDefault(); got != world.MeridianEstate {
+		t.Errorf("COSTCREW_ESTATE=meridian: %q", got)
+	}
+	if err := world.Use("atlantis"); err == nil {
+		t.Error("an estate nobody built was accepted")
+	}
+}

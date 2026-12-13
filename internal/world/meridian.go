@@ -54,9 +54,6 @@ type BizAgent struct {
 // name the gateway's FOCUS reader gives them (provider + " API").
 func (a BizAgent) Service() string { return ServiceOfModel(a.Model) }
 
-// Provider is the provider half of Service.
-func (a BizAgent) Provider() string { return strings.TrimSuffix(a.Service(), " API") }
-
 // ServiceOfModel maps a model to its provider's API.
 func ServiceOfModel(model string) string {
 	if strings.HasPrefix(model, "gpt") {
