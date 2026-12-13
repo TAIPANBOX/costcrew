@@ -340,10 +340,12 @@ func pad2i(n int) string {
 
 // ------------------------------------------------------------ commitments
 
-var commitmentSpec = []struct {
+type commitmentRow struct {
 	Source, Name, Kind, Expires, Term, Note string
 	Share                                   float64 // of the desk's committable spend
-}{
+}
+
+var commitmentSpec = []commitmentRow{
 	{"aws", "Compute Savings Plan, 1yr", "savings-plan", "2026-11-30", "1 year",
 		"Healthy.", 0.42},
 	{"aws", "RDS Reserved, 3yr", "reserved", "2028-04-15", "3 years",

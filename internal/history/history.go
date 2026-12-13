@@ -138,6 +138,15 @@ func seedAnomalyDecisions(db *sql.DB, rec anomaly.Recorder, c *Counts) error {
 		}
 		analyst := who[pick(a.ID+"|who", len(who))]
 
+		// An estate with a scenario (meridian) is triaged as its own
+		// record says, not by the dice below: see bankDecision.
+		if world.Current() != nil {
+			if err := bankDecision(db, a, who, rec, c); err != nil {
+				return err
+			}
+			continue
+		}
+
 		// One in six is left untouched, because a queue nobody is behind on is
 		// not a queue either.
 		if pick(a.ID+"|open", 6) == 0 {
@@ -173,7 +182,7 @@ func seedAnomalyDecisions(db *sql.DB, rec anomaly.Recorder, c *Counts) error {
 			c.Accepted++
 		}
 	}
-	return nil
+	return DateSeededFindings(db)
 }
 
 // --------------------------------------------------------------- forecasts
@@ -361,3 +370,142 @@ func seedComments(db *sql.DB, c *Counts) error {
 // Now is here so a caller can stamp a run without this package reaching for
 // the wall clock in the middle of a deterministic seeding.
 func Now() string { return time.Now().UTC().Format("2006-01-02") }
+
+// plantedAnalyst is the AI desk analyst the meridian estate names as the one
+// that explains its agent-caused findings.
+const plantedAnalyst = "ai-spend-watch"
+
+// plantedFor is the planted event a finding is, when it is one: the same
+// series, on the event's day or the day after (a spike carries a third of
+// itself into the next day, and either day can be the one reported).
+func plantedFor(a anomaly.Anomaly) (world.Event, bool) {
+	for _, e := range world.Planted {
+		if e.Source != a.Source || e.Team != a.Team || e.Service != a.Service {
+			continue
+		}
+		if a.Day == e.Day || world.DayBefore(a.Day, 1) == e.Day {
+			return e, true
+		}
+	}
+	return world.Event{}, false
+}
+
+// bankDecision works one finding of an estate with a scenario the way that
+// bank's FinOps desk worked it, so the queue reads like one: the two
+// agent-caused AI findings are with ai-spend-watch (CC-A-1207 explained and
+// waiting for a person, CC-A-1205 fixed and accepted); the planted events
+// are explained in the scenario's own words and mostly accepted; the
+// Sentinel drop waits for a decision; the newest spike and the last day's
+// drop are open, and the EC2 load-test fleet is taken and still being looked
+// at; the two moves that are somebody's plan are dismissed with that plan as
+// the reason.
+func bankDecision(db *sql.DB, a anomaly.Anomaly, who []string, rec anomaly.Recorder, c *Counts) error {
+	analyst := plantedAnalyst
+	if a.Source != "ai" && len(who) > 0 {
+		analyst = who[pick(a.ID+"|who", len(who))]
+	}
+	e, planted := plantedFor(a)
+	switch {
+	case !planted && a.Source == "gcp" && a.Service == "Cloud Run":
+		if err := anomaly.Assign(db, a.ID, analyst, rec); err != nil {
+			return err
+		}
+		c.Triaged++
+		c.Dismissed++
+		return anomaly.Dismiss(db, a.ID, "Planned: the support chatbot's front end has been moving to Cloud Run "+
+			"since 3 August, in steps. The rise is the migration, and the old hosting is being turned down beside it.", rec)
+	case !planted && a.Source == "ai" && a.Service == "OpenAI API" && a.Direction == "down":
+		if err := anomaly.Assign(db, a.ID, analyst, rec); err != nil {
+			return err
+		}
+		c.Triaged++
+		c.Dismissed++
+		return anomaly.Dismiss(db, a.ID, "By design: since 2 December complex loan files go to the larger "+
+			"Anthropic model (CC-A-1207), so this line falls as that one rises. Nothing to recover here.", rec)
+	case !planted:
+		return nil // open: nobody has looked yet
+	case e.ID == "E11":
+		return nil // open: the newest, not yet taken
+	}
+	if err := anomaly.Assign(db, a.ID, analyst, rec); err != nil {
+		return err
+	}
+	c.Triaged++
+	if e.ID == "E01" {
+		return nil // taken, still being looked at
+	}
+	if err := anomaly.Explain(db, a.ID, e.Why, rec); err != nil {
+		return err
+	}
+	c.Explained++
+	if e.Shape == world.Step && e.AnomalyID != "" || e.ID == "E03" {
+		return nil // explained, waiting for a person's decision
+	}
+	c.Accepted++
+	return anomaly.Accept(db, a.ID, e.Why, rec)
+}
+
+// DateSeededFindings gives every finding of an estate with a scenario the
+// time the morning detection run would have found it, 06:00 UTC on the day
+// after its day, and every closed one a close a few working hours or days
+// after that, so the queue time a page prints is a real one. The detector
+// stamps the moment it ran, which on a freshly built store is the same
+// minute for every finding of fourteen months. Nothing here runs for the
+// default estate.
+func DateSeededFindings(db *sql.DB) error {
+	if world.Current() == nil {
+		return nil
+	}
+	rows, err := db.Query(`SELECT id, day, state FROM anomalies`)
+	if err != nil {
+		return err
+	}
+	type f struct{ id, day, state string }
+	var all []f
+	for rows.Next() {
+		var x f
+		if err := rows.Scan(&x.id, &x.day, &x.state); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range all {
+		d, err := time.Parse("2006-01-02", x.day)
+		if err != nil {
+			continue
+		}
+		detected := d.AddDate(0, 0, 1).Add(6 * time.Hour)
+		var closed any
+		if x.state == string(anomaly.Accepted) || x.state == string(anomaly.Dismissed) {
+			// One to three days later, between 10:00 and 16:00 UTC; a
+			// finding fixed at the source the next day (CC-A-1205) closes
+			// that afternoon.
+			days := 1 + pick(x.id+"|close", 3)
+			if e, ok := plantedByID(x.id); ok && e.Shape == world.Spike {
+				days = 0
+			}
+			at := detected.Truncate(24*time.Hour).AddDate(0, 0, days).
+				Add(10*time.Hour + time.Duration(pick(x.id+"|minute", 360))*time.Minute)
+			closed = at.Format(time.RFC3339)
+		}
+		if _, err := db.Exec(`UPDATE anomalies SET detected_at=?, closed_at=COALESCE(?, closed_at) WHERE id=?`,
+			detected.Format(time.RFC3339), closed, x.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func plantedByID(id string) (world.Event, bool) {
+	for _, e := range world.Planted {
+		if e.AnomalyID != "" && e.AnomalyID == id {
+			return e, true
+		}
+	}
+	return world.Event{}, false
+}

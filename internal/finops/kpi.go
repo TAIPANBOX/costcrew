@@ -252,7 +252,18 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	}
 	var cpoNote string
 	cpoValue, cpoUnit := "", ""
-	if hasCPO {
+	// A business outcome feed, where one is connected, is the denominator
+	// the gateway's per-call outcome tag stands in for: the units' own count
+	// of what they produced, not a count of calls.
+	if us, err := OutcomesByUnit(db, period); err != nil {
+		return nil, err
+	} else if per, note, ok := outcomeSummary(us); ok {
+		perOutcome, hasCPO, cpoWithNone = per, true, 0
+		cpoNote = note
+	}
+	if hasCPO && cpoNote != "" {
+		cpoValue, cpoUnit = perOutcome.String(), "USD/outcome"
+	} else if hasCPO {
 		cpoValue, cpoUnit = perOutcome.String(), "USD/outcome"
 		if cpoWithNone > 0 {
 			cpoNote = fmt.Sprintf("%d of %d agents that spent on the AI desk this month tagged no "+
@@ -560,14 +571,7 @@ func Maturity(db *sql.DB, period string) ([]Capability, error) {
 			Evidence: forecastEvidence(db, period),
 			Next:     "Freeze every month, and let the accuracy be scored against what happens rather than against a forecast that kept moving.",
 		},
-		{
-			Name:  "Unit economics",
-			Level: 1,
-			Evidence: "Token and GPU-hour volumes are held beside cost, so price is " +
-				"separated from volume. The business metric to divide by is not connected.",
-			Next: "Connect one real outcome metric. Until then a cost per outcome would be " +
-				"the same number wearing a denominator.",
-		},
+		unitEconomics(db, period),
 		{
 			Name:  "Governance",
 			Level: 2,
@@ -621,4 +625,31 @@ func forecastEvidence(db *sql.DB, period string) string {
 		return fmt.Sprintf("%d months frozen, none finished yet, so nothing is scored.", len(frozen))
 	}
 	return "Nothing has been frozen, so no forecast has ever been held to what happened."
+}
+
+// unitEconomics is the maturity row for unit economics: crawl while only
+// volumes sit beside cost, walk once a business outcome feed gives a real
+// denominator for the period.
+func unitEconomics(db *sql.DB, period string) Capability {
+	c := Capability{
+		Name:  "Unit economics",
+		Level: 1,
+		Evidence: "Token and GPU-hour volumes are held beside cost, so price is " +
+			"separated from volume. The business metric to divide by is not connected.",
+		Next: "Connect one real outcome metric. Until then a cost per outcome would be " +
+			"the same number wearing a denominator.",
+	}
+	us, err := OutcomesByUnit(db, period)
+	if err != nil {
+		return c
+	}
+	if per, _, ok := outcomeSummary(us); ok {
+		c.Level = 2
+		c.Evidence = fmt.Sprintf("%d units report a business outcome for %s; AI cost per outcome %s "+
+			"across them, each unit beside the cost of the same work done by people alone.",
+			len(us), period, per)
+		c.Next = "Hold each unit's cost per outcome to a target month by month, so a rise is " +
+			"read as a decision rather than found in the bill."
+	}
+	return c
 }
