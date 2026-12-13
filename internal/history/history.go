@@ -482,9 +482,16 @@ func DateSeededFindings(db *sql.DB) error {
 		detected := d.AddDate(0, 0, 1).Add(6 * time.Hour)
 		var closed any
 		if x.state == string(anomaly.Accepted) || x.state == string(anomaly.Dismissed) {
-			// A day and a half to four days, at a working hour.
-			hours := 30 + pick(x.id+"|close", 66)
-			closed = detected.Add(time.Duration(hours) * time.Hour).Format(time.RFC3339)
+			// One to three days later, between 10:00 and 16:00 UTC; a
+			// finding fixed at the source the next day (CC-A-1205) closes
+			// that afternoon.
+			days := 1 + pick(x.id+"|close", 3)
+			if e, ok := plantedByID(x.id); ok && e.Shape == world.Spike {
+				days = 0
+			}
+			at := detected.Truncate(24*time.Hour).AddDate(0, 0, days).
+				Add(10*time.Hour + time.Duration(pick(x.id+"|minute", 360))*time.Minute)
+			closed = at.Format(time.RFC3339)
 		}
 		if _, err := db.Exec(`UPDATE anomalies SET detected_at=?, closed_at=COALESCE(?, closed_at) WHERE id=?`,
 			detected.Format(time.RFC3339), closed, x.id); err != nil {
@@ -492,4 +499,13 @@ func DateSeededFindings(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+func plantedByID(id string) (world.Event, bool) {
+	for _, e := range world.Planted {
+		if e.AnomalyID != "" && e.AnomalyID == id {
+			return e, true
+		}
+	}
+	return world.Event{}, false
 }
