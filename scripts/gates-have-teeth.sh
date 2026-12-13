@@ -716,8 +716,8 @@ run_case $'transfer: a restart undoes a placement a person made' \
 	$'TestSeedOwnersDoesNotUndoAPlacementAPersonMade' \
 	$'undoing a transfer' \
 	internal/crew/owners.go \
-	$'`UPDATE analysts SET owner=? WHERE desk=? AND owner=?`,\n\t\t\townerOfDesk[desk], desk, seededBy)' \
-	$'`UPDATE analysts SET owner=? WHERE desk=?`,\n\t\t\townerOfDesk[desk], desk)'
+	$'`UPDATE analysts SET owner=? WHERE desk=? AND owner=?`,\n\t\t\tdeskOwner[desk], desk, seededBy)' \
+	$'`UPDATE analysts SET owner=? WHERE desk=?`,\n\t\t\tdeskOwner[desk], desk)'
 run_case $'hire: a fixed owner is stamped instead of who signed' \
 	fail \
 	./internal/web \
