@@ -5,7 +5,7 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/TAIPANBOX/agent-stack-go/v2 v2.0.3
+	github.com/TAIPANBOX/agent-stack-go/v2 v2.1.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.29
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.65.0
