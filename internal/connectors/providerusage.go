@@ -126,8 +126,11 @@ type usageSpec struct {
 	id     string // connector id, provider_usage.connector
 	vendor string // "anthropic" or "openai"
 	// gatewayProvider is the ai_calls.provider value the gateway writes for
-	// this vendor's calls (TokenFuse derives ProviderName from the model
-	// name: "Anthropic", "OpenAI"), compared case-insensitively.
+	// this vendor's calls, compared case-insensitively. A TokenFuse gateway at
+	// or after tokenfuse#580 writes the SELLER of the upstream as ProviderName
+	// ("AWS" for a Bedrock call), not the model's vendor, so Bedrock rows no
+	// longer reconcile against the Anthropic or OpenAI usage connectors. That is
+	// correct: AWS invoices them.
 	gatewayProvider string
 	scopeName       string // "workspace" or "project"
 	scopeKey        string // the setting naming which scopes to keep

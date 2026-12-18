@@ -1759,6 +1759,9 @@ func deriveCharges(tx *sql.Tx, daysTouched map[string]bool) error {
 		rows.Close()
 
 		for _, g := range groups {
+			// The provider is the seller since tokenfuse#580: a gateway updated
+			// mid-month moves the same Bedrock traffic from "OpenAI API" to
+			// "AWS API" on the update date, so a per-service series breaks there.
 			service := strings.TrimSpace(g.provider) + " API"
 			cents := money.Micros(g.micros).Cents() // the one rounding, after the sum
 			if _, err := ins.Exec(d, service, nullIfEmpty(g.team), int64(cents), g.qty,
