@@ -62,8 +62,8 @@
 # it is free here: the SQLite driver is pure Go, so there is no C dependency to
 # carry into a static runtime.
 
-# golang:1.27.4-alpine
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+# golang:1.27.5-alpine
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
 ENV GOTOOLCHAIN=auto
 WORKDIR /src
 # Dependencies first, so a code-only change does not re-download the module
