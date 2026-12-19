@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-1966-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2017-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -351,8 +351,8 @@ findings are not reported by that version.
 
 **A launcher points the console at the gateway's export folders, and the AI
 pages fill on their own.** Start the console with `-focus-dir` (the main
-gateway's `tokenfuse focus-export` folder) and, for a second door,
-`-focus-dir-openai`; it reads them at start and every `-focus-every` (15
+gateway's `tokenfuse focus-export` folder) and, for the other doors,
+`-focus-dir-openai` and `-focus-dir-bedrock`; it reads them at start and every `-focus-every` (15
 minutes by default), and the connector's page says what the last read found
 or why it found nothing. A folder that exists and holds no export yet reads as nothing to
 read, so a second door's folder wired on a machine without that gateway does
@@ -364,6 +364,7 @@ or a person imports once from the connector's page.
 |---|---|
 | `-focus-dir DIR` (or `COSTCREW_FOCUS_DIR`) | the main gateway's export folder; empty, the default, leaves the connector to its page |
 | `-focus-dir-openai DIR` (or `COSTCREW_FOCUS_DIR_OPENAI`) | the OpenAI-wire door's export folder; needs `-focus-dir` |
+| `-focus-dir-bedrock DIR` (or `COSTCREW_FOCUS_DIR_BEDROCK`) | the Bedrock door's export folder (the `gateway-bedrock` folder); needs `-focus-dir` |
 | `-focus-every DURATION` | how often the folders are read again (default `15m`, at least `1m`; `0` reads once) |
 | `-focus-replace-generated` | the launcher's yes to replacing the generated estate on the first read that finds real spend; a read whose calls were all blocked or priced at the gateway's fallback rate lands them and keeps the estate |
 
@@ -864,9 +865,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 1966 tests, 33 packages
+go test ./...                        # 2017 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 681 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 724 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```
