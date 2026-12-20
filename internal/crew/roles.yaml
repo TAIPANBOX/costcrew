@@ -223,7 +223,7 @@ roles:
 
   # ---------------------------------------------------------- 2.2
   - family: "anomaly-triage"
-    matches: ["triage-aws", "triage-gcp", "triage-azure", "triage-ai"]
+    matches: ["triage-aws", "triage-gcp", "triage-azure", "triage-ai", "cost-anomaly-detector"]
     link: "analyst"
     mission: "Take every new finding on {desk} within the day, decide whether it is real, and put a named cause on it or say plainly that none is established."
     reads: "the queue of open, unowned anomalies on the desk, ranked by money; each anomaly's packet as the investigator reads it."
@@ -299,7 +299,7 @@ roles:
 
   # ---------------------------------------------------------- 2.7
   - family: "ai-spend-analyst"
-    matches: ["ai-spend"]
+    matches: ["ai-spend", "ai-spend-watch"]
     link: "analyst"
     mission: "Watch what the organisation's own agents cost, this crew included, and say when a model choice stopped paying for itself."
     reads: "ai_calls and the AI desk's charges (B0 step 0), per agent, per model, per unit; the crew's own spend from the board; blocked calls and what the guard reserved and did not spend."
@@ -314,7 +314,7 @@ roles:
 
   # ---------------------------------------------------------- 2.8
   - family: "unit-economics-ai"
-    matches: ["unit-econ-ai"]
+    matches: ["unit-econ-ai", "unit-economics-analyst"]
     link: "analyst"
     mission: "Turn AI spend into a cost per outcome, so a rising bill can be told apart from a rising workload."
     reads: "x_outcome on calls, the connected outcome metric once one is (C7), tokens and cost per unit."
@@ -359,7 +359,7 @@ roles:
 
   # ---------------------------------------------------------- 2.11
   - family: "chargeback-analyst"
-    matches: ["chargeback"]
+    matches: ["chargeback", "chargeback-reporter", "invoice-reconciler"]
     link: "analyst"
     mission: "Split every shared cost across the teams that caused it, so the total charged equals the invoice, to the cent."
     reads: "allocation for the period, the rules, the unallocated pots and why each is unallocated, the last close and the true-up since, the invoice ids once FOCUS carries them."
@@ -374,7 +374,7 @@ roles:
 
   # ---------------------------------------------------------- 2.12
   - family: "commitment-analyst"
-    matches: ["commitments"]
+    matches: ["commitments", "commitment-planner"]
     link: "analyst"
     mission: "Model what to commit to and for how long, and track how much of what was committed is actually being used."
     reads: "commitments with utilisation and expiry (the FOCUS CommitmentDiscount* columns once B0 lands), the waterline, the usage that a candidate would cover, the break-even."
@@ -389,7 +389,7 @@ roles:
 
   # ---------------------------------------------------------- 2.13
   - family: "forecaster"
-    matches: ["forecaster"]
+    matches: ["forecaster", "ai-spend-forecaster"]
     link: "analyst"
     mission: "Say what the estate will cost this month, freeze it, and then be scored against what it actually cost."
     reads: "the desks' projections, the drivers in the month, the frozen history and its grades, the budgets."
@@ -450,7 +450,7 @@ roles:
 
   # ---------------------------------------------------------- 2.17
   - family: "data-quality-analyst"
-    matches: ["data-quality"]
+    matches: ["data-quality", "tag-compliance-auditor"]
     link: "analyst"
     mission: "Check that what the console reports can be traced to a charge, and stop the crew when it cannot."
     reads: "freshness per source (days since the last charge), tag coverage per desk, unallocated share, import provenance and row counts against what the connector promised."

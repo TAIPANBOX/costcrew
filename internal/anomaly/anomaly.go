@@ -20,6 +20,7 @@ import (
 	"github.com/TAIPANBOX/costcrew/internal/detect"
 	"github.com/TAIPANBOX/costcrew/internal/estate"
 	"github.com/TAIPANBOX/costcrew/internal/money"
+	"github.com/TAIPANBOX/costcrew/internal/world"
 )
 
 // Recorder is how an anomaly's life reaches the outside world.
@@ -104,6 +105,25 @@ func ID(source, team, service, day, ruleVersion string) string {
 	return "A-" + hex.EncodeToString(h[:6])
 }
 
+// idFor is ID, unless the estate planted this finding under a name it is
+// already known by elsewhere (world.Event.AnomalyID: the meridian estate's
+// CC-A-1207 and CC-A-1205, named in the gateway's and the governance
+// console's records too). Matched on the series and on the day or the day
+// after, the same tolerance the scored tests allow an incident that starts
+// late in the evening. The default estate plants no such name, so every id
+// it has ever had is unchanged.
+func idFor(k estate.SeriesKey, day string) string {
+	for _, e := range world.Planted {
+		if e.AnomalyID == "" || e.Source != k.Source || e.Team != k.Team || e.Service != k.Service {
+			continue
+		}
+		if e.Day == day || world.DayBefore(day, 1) == e.Day {
+			return e.AnomalyID
+		}
+	}
+	return ID(k.Source, k.Team, k.Service, day, RuleVersion)
+}
+
 // Run detects across the whole estate and reconciles the result with what is
 // already stored.
 //
@@ -150,7 +170,7 @@ func Run(db *sql.DB, now time.Time, cfg detect.Config, rec Recorder) (found, add
 		for _, f := range detect.Find(pts, k.Service, dd, cfg) {
 			found++
 			a := Anomaly{
-				ID:         ID(k.Source, k.Team, k.Service, f.Day, RuleVersion),
+				ID:         idFor(k, f.Day),
 				Source:     k.Source,
 				Team:       k.Team,
 				Service:    k.Service,

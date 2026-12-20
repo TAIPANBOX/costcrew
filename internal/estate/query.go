@@ -143,11 +143,33 @@ func SeedBudgets(db *sql.DB) error {
 				base = p
 			}
 		}
-		if _, err := ins.Exec(k.source, k.team, k.month, int64(base.Bps(rate))); err != nil {
+		budget := base.Bps(rate)
+		// An estate that carries the organisation's own AI budgets (meridian)
+		// sets the AI desk from them for the months its closed chargeback
+		// and open month cover: those budgets are decisions written down
+		// in the scenario, not a growth rate on last month.
+		if p := world.Current(); p != nil && k.source == "ai" && k.month >= aiBudgetFrom(p) {
+			if b, ok := p.AIBudget(k.team); ok {
+				budget = b
+			}
+		}
+		if _, err := ins.Exec(k.source, k.team, k.month, int64(budget)); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+// aiBudgetFrom is the first month an estate's own AI budgets apply to: its
+// oldest chargeback month.
+func aiBudgetFrom(p *world.Profile) string {
+	from := p.AsOf[:7]
+	for _, m := range p.Chargeback {
+		if m.Month < from {
+			from = m.Month
+		}
+	}
+	return from
 }
 
 func prevMonth(m string) string {
