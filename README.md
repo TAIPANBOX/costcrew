@@ -382,13 +382,22 @@ Secure even though the browser's own connection is HTTPS end to end. The
 first account created at `/signup` becomes the admin of that installation, so
 make one before you hand anybody the address.
 
-Three settings are read from the environment:
+Four settings are read from the environment:
 
 | Variable | Meaning |
 |---|---|
 | `COSTCREW_BEHIND_TLS` | `1`, `true` or `yes` is the default of `-behind-tls`, for a deployment that always runs behind the same proxy |
 | `COSTCREW_SIGNUP_CODE` | a joining code: with it set, `/signup` stays open after the first admin exists, and a later account needs the code and starts as a viewer until an admin promotes it; the first account needs it too |
 | `COSTCREW_DEMO` | `1`, `true` or `yes`: nobody spends the owner's model budget. The supervisor's plan-ask is refused before any call, the cadence switch cannot be turned on, typryx is not asked at start, and `costcrew-run -live` refuses to run |
+| `COSTCREW_ESTATE` | the default of `-estate`: which seeded estate a fresh store is built from, `default` or `meridian` |
+
+`-estate meridian` builds a fresh store from a second seeded estate: a bank
+with eleven business units, twelve teams and 235 AI agents, its cloud bill
+across AWS, Azure, Google Cloud, on-premises and SaaS, two closed chargeback
+months, its FinOps routines on the board, and the gateway's per-call export
+for the open month. Its figures reconcile with the scenario the stack's other
+consoles are filled from. A store keeps the estate it was built from and
+refuses to start under another.
 
 From `v0.10.0` the console refuses to start on any address that is not
 loopback (`0.0.0.0:8321`, `:8321`, a LAN address) unless `-behind-tls` is set

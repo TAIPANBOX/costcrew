@@ -12,7 +12,11 @@ import (
 // The estate spans fourteen and a half months, which is what makes a
 // year-on-year comparison possible and a twelve-month commitment expire
 // inside the window.
-const (
+//
+// Variables rather than constants since the meridian estate (estate.go): a
+// second seeded estate runs to a different day, and Use swaps both before
+// anything reads them. Nothing assigns them except Use.
+var (
 	FirstDay = "2025-06-01"
 	LastDay  = "2026-08-15"
 )
@@ -136,6 +140,43 @@ type Row struct {
 // every machine and does not depend on the order the generator walks it. A
 // sequential PRNG would tie the value to iteration order, which is exactly the
 // defect found in the original's budget seeding.
+// quietNoise is the day-to-day variation of an estate sized like a bank
+// (meridian): a flat draw whose width is a small part of how far the series'
+// own growth moves it in four weeks, so a 28-day baseline's spread is mostly
+// its trend and an ordinary day sits inside it.
+//
+// The default estate's draw is a fixed fraction of the level, independent day
+// to day. On a series of a few hundred dollars a day its ordinary days stay
+// under the detector's 50.00 floor; on a bank's series of thousands they do
+// not, and the median absolute deviation of eight weekend days, which is often
+// small by chance, turned several plain days a year per series into findings:
+// 229 on the first build of this estate, against the 15 to 20 a bank's
+// FinOps team would expect to triage over a year.
+// weekRhythm is the bank's week: Mondays carry the weekend's queue, Fridays
+// wind down, Saturday runs the batch Sunday does not. A fixed rhythm gives a
+// 28-day baseline a real spread without a single day that is unusual for its
+// weekday, so a slow change of trend stays inside it and a planted move does
+// not.
+var weekRhythm = [7]float64{0.97, 1.04, 1.01, 0.99, 1.02, 0.96, 1.03}
+
+func quietNoise(key string, day time.Time, growth float64) float64 {
+	width := 0.15 * growth / 13 // a seventh of four weeks of growth
+	return width * (2*float64(noiseBits(key, day)&0xffffffff)/float64(1<<32) - 1)
+}
+
+func noiseBits(key string, day time.Time) uint64 {
+	h := fnv.New64a()
+	h.Write([]byte(key))
+	h.Write([]byte(day.Format("2006-01-02")))
+	x := h.Sum64()
+	x ^= x >> 30
+	x *= 0xbf58476d1ce4e5b9
+	x ^= x >> 27
+	x *= 0x94d049bb133111eb
+	x ^= x >> 31
+	return x
+}
+
 func noise(key string, day time.Time) float64 {
 	h := fnv.New64a()
 	h.Write([]byte(key))
@@ -169,22 +210,40 @@ type Shared struct {
 	Day      int // day of the month it lands on
 }
 
-var SharedCosts = []Shared{
-	{"aws", "Savings Plan", "Purchase", money.Cents(420_000), 1},
-	{"aws", "Reserved Instances", "Purchase", money.Cents(180_000), 1},
-	{"aws", "Tax", "Tax", money.Cents(96_000), 28},
-	{"aws", "Enterprise Discount", "Credit", money.Cents(-140_000), 28},
-	{"gcp", "Committed Use Discount", "Purchase", money.Cents(260_000), 1},
-	{"gcp", "Tax", "Tax", money.Cents(52_000), 28},
-	{"azure", "Reservations", "Purchase", money.Cents(150_000), 1},
-	{"azure", "Tax", "Tax", money.Cents(38_000), 28},
-	{"onprem", "Depreciation", "Purchase", money.Cents(310_000), 1},
-	{"saas", "Annual platform fee", "Purchase", money.Cents(88_000), 15},
+var SharedCosts = defaultSharedCosts()
+
+func defaultSharedCosts() []Shared {
+	return []Shared{
+		{"aws", "Savings Plan", "Purchase", money.Cents(420_000), 1},
+		{"aws", "Reserved Instances", "Purchase", money.Cents(180_000), 1},
+		{"aws", "Tax", "Tax", money.Cents(96_000), 28},
+		{"aws", "Enterprise Discount", "Credit", money.Cents(-140_000), 28},
+		{"gcp", "Committed Use Discount", "Purchase", money.Cents(260_000), 1},
+		{"gcp", "Tax", "Tax", money.Cents(52_000), 28},
+		{"azure", "Reservations", "Purchase", money.Cents(150_000), 1},
+		{"azure", "Tax", "Tax", money.Cents(38_000), 28},
+		{"onprem", "Depreciation", "Purchase", money.Cents(310_000), 1},
+		{"saas", "Annual platform fee", "Purchase", money.Cents(88_000), 15},
+	}
 }
 
 // Generate builds the whole estate: every series, every day, with the planted
 // events applied on top, plus the shared costs that belong to nobody.
+//
+// The default estate is exactly the raw generation. An estate that is fitted
+// to figures somebody else already published (meridian, estate.go) carries a
+// post step that scales its series onto those figures; the shape the
+// planted events give a series survives the scaling, because a series is
+// only ever multiplied by a smooth factor, never edited day by day.
 func Generate() []Row {
+	rows := generateRaw()
+	if current.post != nil {
+		rows = current.post(rows)
+	}
+	return rows
+}
+
+func generateRaw() []Row {
 	first, _ := time.Parse("2006-01-02", FirstDay)
 	last, _ := time.Parse("2006-01-02", LastDay)
 
@@ -198,8 +257,16 @@ func Generate() []Row {
 	for _, s := range Catalogue {
 		key := s.Source + "|" + s.Team + "|" + s.Service
 		events := byKey[key]
+		// Two series may share a key when an estate splits one service by
+		// model (meridian's AI desk); their noise must still differ, or the
+		// models of one team would move in lockstep. The default estate has
+		// one series per key and keeps its noise, and so its numbers.
+		nk := key
+		if current.noiseByModel && s.Model != "" {
+			nk = key + "|" + s.Model
+		}
 		for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-			out = append(out, s.day(d, first, events, key))
+			out = append(out, s.day(d, first, events, nk))
 		}
 	}
 
@@ -238,7 +305,11 @@ func (s Series) day(d, first time.Time, events []Event, key string) Row {
 		level *= 1.35
 	}
 
-	level *= 1 + s.Noise*noise(key, d)
+	if current.quietNoise {
+		level *= weekRhythm[d.Weekday()] * (1 + quietNoise(key, d, s.Growth))
+	} else {
+		level *= 1 + s.Noise*noise(key, d)
+	}
 
 	iso := d.Format("2006-01-02")
 	for _, e := range events {
@@ -285,6 +356,17 @@ func unitRate(unit, model string) float64 {
 			return 640 // about 15.60 per million
 		case "gpt-mini":
 			return 2000 // about 5.00 per million
+		// The meridian estate's models, blended input and output.
+		case "claude-opus-5-5":
+			return 700
+		case "claude-sonnet-5-5":
+			return 1700
+		case "claude-haiku-5-5":
+			return 5000
+		case "gpt-5.4":
+			return 2000
+		case "gpt-5.4-mini":
+			return 9000
 		}
 		return 640
 	case "hours":
@@ -361,6 +443,9 @@ func Drivers() []Driver {
 		// The weekly training window is the case that distinguishes "expected"
 		// from "explained": it covers a range and repeats.
 		if e.ID == "N05" || e.ID == "N04" {
+			kind, start, end = "recurring", FirstDay, LastDay
+		}
+		if e.Recurring {
 			kind, start, end = "recurring", FirstDay, LastDay
 		}
 		// Source is the DESK, the same meaning the live apply path gives the

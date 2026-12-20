@@ -25,17 +25,21 @@ type Team struct {
 	Cadence string // how often they want to hear from FinOps
 }
 
-var Teams = []Team{
-	{"ml-platform", "engineering", "weekly"},
-	{"data-eng", "engineering", "weekly"},
-	{"product-web", "product", "weekly"},
-	{"product-mobile", "product", "fortnightly"},
-	{"sre-platform", "engineering", "weekly"},
-	{"security", "risk", "monthly"},
-	{"growth", "commercial", "fortnightly"},
-	{"finance-systems", "corporate", "monthly"},
-	{"research", "engineering", "monthly"},
-	{"support-tools", "corporate", "monthly"},
+var Teams = defaultTeams()
+
+func defaultTeams() []Team {
+	return []Team{
+		{"ml-platform", "engineering", "weekly"},
+		{"data-eng", "engineering", "weekly"},
+		{"product-web", "product", "weekly"},
+		{"product-mobile", "product", "fortnightly"},
+		{"sre-platform", "engineering", "weekly"},
+		{"security", "risk", "monthly"},
+		{"growth", "commercial", "fortnightly"},
+		{"finance-systems", "corporate", "monthly"},
+		{"research", "engineering", "monthly"},
+		{"support-tools", "corporate", "monthly"},
+	}
 }
 
 // Desk is a place spend comes from and an analyst watches.
@@ -235,102 +239,116 @@ type Event struct {
 	Driver   string      // registry label that explains it, if any
 	CausedBy string      // an agent, when the spend is an agent's own
 	Why      string      // why it is or is not an anomaly, in a person's words
+
+	// AnomalyID is the id the finding is known by outside this console, when
+	// it has one: the meridian estate's CC-A-1207 is named in the gateway's
+	// and the governance console's records too, and a finding raised here
+	// under a hash would be a fourth name for one step. Empty everywhere in
+	// the default estate, which keeps its hashed ids.
+	AnomalyID string
+	// Recurring marks a driver as covering the whole window, the way the
+	// default estate's N04 and N05 are covered by id.
+	Recurring bool
 }
 
 // Planted is the fixture's ground truth. Fourteen events: nine that a correct
 // detector must find and five it must leave alone.
-var Planted = []Event{
-	{
-		ID: "E01", Source: "aws", Team: "ml-platform", Service: "Amazon EC2",
-		Day: "2026-07-14", Shape: Spike, Factor: 5.4, Excess: money.Cents(184_000),
-		Detect: true,
-		Why:    "A training run left forty instances up over a weekend. Nothing in the registry explains it.",
-	},
-	{
-		ID: "E02", Source: "gcp", Team: "research", Service: "GKE",
-		Day: "2026-06-22", Shape: Spike, Factor: 4.1, Excess: money.Cents(96_500),
-		Detect: true, Driver: "Quarterly model refresh, planned",
-		Why: "Real and large, and the registry explains it. It is reported and annotated, never hidden.",
-	},
-	{
-		ID: "E03", Source: "azure", Team: "security", Service: "Microsoft Sentinel",
-		Day: "2026-08-03", Shape: Drop, Factor: 0.08, Excess: money.Cents(-71_200),
-		Detect: true,
-		Why:    "The log feed stopped delivering. A fall this steep is a data-quality incident, not a saving.",
-	},
-	{
-		ID: "E04", Source: "onprem", Team: "data-eng", Service: "Batch cluster",
-		Day: "2026-07-02", Shape: Drop, Factor: 0.35, Excess: money.Cents(-42_800),
-		Detect: true, Driver: "Batch cluster decommission, tranche 1",
-		Why: "A deliberate switch-off. Reported so somebody confirms the saving was intended and stuck.",
-	},
-	{
-		ID: "E05", Source: "ai", Team: "product-web", Service: "Anthropic API",
-		Day: "2026-07-28", Shape: Step, Factor: 2.6, Excess: money.Cents(238_400),
-		Detect: true, CausedBy: "deep-analysis",
-		Why: "An agent was moved to the strong model and left there. A step, not a spike: it does not come back down.",
-	},
-	{
-		ID: "E06", Source: "ai", Team: "ml-platform", Service: "OpenRouter",
-		Day: "2026-08-11", Shape: Spike, Factor: 6.8, Excess: money.Cents(151_900),
-		Detect: true, CausedBy: "unit-econ-ai",
-		Why: "A retry loop. The clearest case for a runtime kill-switch in the whole fixture.",
-	},
-	{
-		ID: "E07", Source: "aws", Team: "product-mobile", Service: "Amazon S3",
-		Day: "2026-06-09", Shape: Step, Factor: 1.9, Excess: money.Cents(88_300),
-		Detect: true,
-		Why:    "Lifecycle rules were removed, so nothing ages out any more. Steps are the ones people miss.",
-	},
-	{
-		ID: "E08", Source: "gcp", Team: "growth", Service: "BigQuery",
-		Day: "2026-08-05", Shape: Spike, Factor: 3.7, Excess: money.Cents(64_100),
-		Detect: true,
-		Why:    "One unpartitioned query scanned the whole table, repeatedly.",
-	},
-	{
-		ID: "E09", Source: "saas", Team: "support-tools", Service: "Zendesk",
-		Day: "2026-07-01", Shape: Step, Factor: 1.45, Excess: money.Cents(10_800),
-		Detect: true,
-		Why:    "Seats bought for a hiring plan that slipped. Money in unused licences.",
-	},
+var Planted = defaultPlanted()
 
-	// The five that must NOT be reported. These are the fixture's real value.
-	{
-		ID: "N01", Source: "aws", Team: "sre-platform", Service: "Amazon EC2",
-		Day: "2026-07-19", Shape: Natural, Factor: 1, Detect: false,
-		Why: "A Sunday, with nothing done to it. This desk runs at 64 percent of a " +
-			"weekday at the weekend, and a detector without a same-day-type baseline " +
-			"reports that rhythm as an incident every single week.",
-	},
-	{
-		ID: "N02", Source: "gcp", Team: "product-web", Service: "Cloud Run",
-		Day: "2026-06-01", Shape: Ramp, Factor: 1.8, Detect: false,
-		Why: "Eighty percent growth spread over three months. Real, worth a forecast, " +
-			"and not an incident on any single day.",
-	},
-	{
-		ID: "N03", Source: "azure", Team: "finance-systems", Service: "Azure Functions",
-		Day: "2026-08-07", Shape: Spike, Factor: 4.2, Excess: money.Cents(310),
-		Detect: false,
-		Why: "Four times a baseline of eighty cents. Statistically loud, worth three dollars. " +
-			"Below the money floor, and a queue full of these teaches people to ignore the queue.",
-	},
-	{
-		ID: "N04", Source: "onprem", Team: "sre-platform", Service: "Storage array",
-		Day: "2026-06-30", Shape: Natural, Factor: 1, Detect: false,
-		Driver: "Month-end batch on the storage array",
-		Why: "The month-end batch runs every month and the generator puts it in the " +
-			"series itself. A 28-day window holds only one month-end, so the median " +
-			"never learns it: the registry is what makes a monthly rhythm expected.",
-	},
-	{
-		ID: "N05", Source: "ai", Team: "research", Service: "GPU training cluster",
-		Day: "2026-07-08", Shape: Spike, Factor: 3.1, Excess: money.Cents(58_000),
-		Detect: false, Driver: "Scheduled weekly training window",
-		Why: "Large, and it happens every Wednesday on a published schedule. The registry " +
-			"covers it as recurring, so it is expected rather than merely explained.",
-	},
+func defaultPlanted() []Event {
+	return []Event{
+		{
+			ID: "E01", Source: "aws", Team: "ml-platform", Service: "Amazon EC2",
+			Day: "2026-07-14", Shape: Spike, Factor: 5.4, Excess: money.Cents(184_000),
+			Detect: true,
+			Why:    "A training run left forty instances up over a weekend. Nothing in the registry explains it.",
+		},
+		{
+			ID: "E02", Source: "gcp", Team: "research", Service: "GKE",
+			Day: "2026-06-22", Shape: Spike, Factor: 4.1, Excess: money.Cents(96_500),
+			Detect: true, Driver: "Quarterly model refresh, planned",
+			Why: "Real and large, and the registry explains it. It is reported and annotated, never hidden.",
+		},
+		{
+			ID: "E03", Source: "azure", Team: "security", Service: "Microsoft Sentinel",
+			Day: "2026-08-03", Shape: Drop, Factor: 0.08, Excess: money.Cents(-71_200),
+			Detect: true,
+			Why:    "The log feed stopped delivering. A fall this steep is a data-quality incident, not a saving.",
+		},
+		{
+			ID: "E04", Source: "onprem", Team: "data-eng", Service: "Batch cluster",
+			Day: "2026-07-02", Shape: Drop, Factor: 0.35, Excess: money.Cents(-42_800),
+			Detect: true, Driver: "Batch cluster decommission, tranche 1",
+			Why: "A deliberate switch-off. Reported so somebody confirms the saving was intended and stuck.",
+		},
+		{
+			ID: "E05", Source: "ai", Team: "product-web", Service: "Anthropic API",
+			Day: "2026-07-28", Shape: Step, Factor: 2.6, Excess: money.Cents(238_400),
+			Detect: true, CausedBy: "deep-analysis",
+			Why: "An agent was moved to the strong model and left there. A step, not a spike: it does not come back down.",
+		},
+		{
+			ID: "E06", Source: "ai", Team: "ml-platform", Service: "OpenRouter",
+			Day: "2026-08-11", Shape: Spike, Factor: 6.8, Excess: money.Cents(151_900),
+			Detect: true, CausedBy: "unit-econ-ai",
+			Why: "A retry loop. The clearest case for a runtime kill-switch in the whole fixture.",
+		},
+		{
+			ID: "E07", Source: "aws", Team: "product-mobile", Service: "Amazon S3",
+			Day: "2026-06-09", Shape: Step, Factor: 1.9, Excess: money.Cents(88_300),
+			Detect: true,
+			Why:    "Lifecycle rules were removed, so nothing ages out any more. Steps are the ones people miss.",
+		},
+		{
+			ID: "E08", Source: "gcp", Team: "growth", Service: "BigQuery",
+			Day: "2026-08-05", Shape: Spike, Factor: 3.7, Excess: money.Cents(64_100),
+			Detect: true,
+			Why:    "One unpartitioned query scanned the whole table, repeatedly.",
+		},
+		{
+			ID: "E09", Source: "saas", Team: "support-tools", Service: "Zendesk",
+			Day: "2026-07-01", Shape: Step, Factor: 1.45, Excess: money.Cents(10_800),
+			Detect: true,
+			Why:    "Seats bought for a hiring plan that slipped. Money in unused licences.",
+		},
+
+		// The five that must NOT be reported. These are the fixture's real value.
+		{
+			ID: "N01", Source: "aws", Team: "sre-platform", Service: "Amazon EC2",
+			Day: "2026-07-19", Shape: Natural, Factor: 1, Detect: false,
+			Why: "A Sunday, with nothing done to it. This desk runs at 64 percent of a " +
+				"weekday at the weekend, and a detector without a same-day-type baseline " +
+				"reports that rhythm as an incident every single week.",
+		},
+		{
+			ID: "N02", Source: "gcp", Team: "product-web", Service: "Cloud Run",
+			Day: "2026-06-01", Shape: Ramp, Factor: 1.8, Detect: false,
+			Why: "Eighty percent growth spread over three months. Real, worth a forecast, " +
+				"and not an incident on any single day.",
+		},
+		{
+			ID: "N03", Source: "azure", Team: "finance-systems", Service: "Azure Functions",
+			Day: "2026-08-07", Shape: Spike, Factor: 4.2, Excess: money.Cents(310),
+			Detect: false,
+			Why: "Four times a baseline of eighty cents. Statistically loud, worth three dollars. " +
+				"Below the money floor, and a queue full of these teaches people to ignore the queue.",
+		},
+		{
+			ID: "N04", Source: "onprem", Team: "sre-platform", Service: "Storage array",
+			Day: "2026-06-30", Shape: Natural, Factor: 1, Detect: false,
+			Driver: "Month-end batch on the storage array",
+			Why: "The month-end batch runs every month and the generator puts it in the " +
+				"series itself. A 28-day window holds only one month-end, so the median " +
+				"never learns it: the registry is what makes a monthly rhythm expected.",
+		},
+		{
+			ID: "N05", Source: "ai", Team: "research", Service: "GPU training cluster",
+			Day: "2026-07-08", Shape: Spike, Factor: 3.1, Excess: money.Cents(58_000),
+			Detect: false, Driver: "Scheduled weekly training window",
+			Why: "Large, and it happens every Wednesday on a published schedule. The registry " +
+				"covers it as recurring, so it is expected rather than merely explained.",
+		},
+	}
 }
 
 // MustDetect is the ground truth a detector is scored against.

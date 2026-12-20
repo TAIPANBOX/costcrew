@@ -211,3 +211,43 @@ func AgentFor(db *sql.DB, k SeriesKey, day string) (agent, confidence string, er
 	}
 	return agent, confidence, err
 }
+
+// CheckName holds a store to the estate it was built from. A store with no
+// record and no charges takes the name it is given now; a store with charges
+// and no record was built before estates had names, by the default estate.
+// Any other name is refused, with both names in the error.
+func CheckName(db *sql.DB, name string) error {
+	if name == "" {
+		name = world.DefaultEstate
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS estate_meta(name TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	var have string
+	err := db.QueryRow(`SELECT name FROM estate_meta LIMIT 1`).Scan(&have)
+	if err == sql.ErrNoRows {
+		var charges int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='charges'`).Scan(&charges); err != nil {
+			return err
+		}
+		if charges > 0 {
+			if err := db.QueryRow(`SELECT COUNT(*) FROM charges`).Scan(&charges); err != nil {
+				return err
+			}
+		}
+		have = name
+		if charges > 0 {
+			have = world.DefaultEstate
+		}
+		if _, err := db.Exec(`INSERT INTO estate_meta(name) VALUES (?)`, have); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if have != name {
+		return fmt.Errorf("this store was built from the %q estate and the console was started with "+
+			"the %q estate; start it with -estate %s, or point -data at a new directory", have, name, have)
+	}
+	return nil
+}

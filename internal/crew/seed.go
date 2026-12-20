@@ -117,7 +117,7 @@ func Seed(db *sql.DB, anomalies []AnomalySeed) (sprints, tasks, artifacts int, e
 	for _, an := range anomalies {
 		taskID++
 		assignee, state := triageFor(an), Active
-		if pick(an.ID, 3) == 0 {
+		if pick(an.ID, 3) == 0 && assignee != "ai-spend-watch" {
 			assignee, state = "", Queued
 		}
 		if _, err := tx.Exec(`INSERT INTO tasks
@@ -159,6 +159,13 @@ func directionWord(d string) string {
 }
 
 func triageFor(a AnomalySeed) string {
+	// A finding the estate planted under its own name is worked by the
+	// analyst that estate names for it (meridian: ai-spend-watch).
+	for _, e := range world.Planted {
+		if e.AnomalyID != "" && e.AnomalyID == a.ID {
+			return "ai-spend-watch"
+		}
+	}
 	switch a.Source {
 	case "aws", "gcp", "azure":
 		return "triage-" + a.Source

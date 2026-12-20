@@ -29,6 +29,9 @@
           "COSTCREW_DEMO": {
             "required": false
           },
+          "COSTCREW_ESTATE": {
+            "required": false
+          },
           "COSTCREW_SIGNUP_CODE": {
             "required": false
           },
@@ -98,6 +101,9 @@
             "required": false
           },
           "data": {
+            "required": false
+          },
+          "estate": {
             "required": false
           },
           "gateway": {

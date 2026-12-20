@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"sort"
+
+	"github.com/TAIPANBOX/costcrew/internal/world"
 )
 
 // Owners is who answers for the agents in this demo estate.
@@ -113,7 +115,18 @@ func SeededOwner(configured string) string {
 // an existing account is left alone, and an agent is only moved if it is still
 // owned by whoever seeded it.
 func SeedOwners(db *sql.DB, mk AccountMaker, seededBy string) (accounts, moved int, err error) {
-	for _, who := range Owners {
+	owners, deskOwner := Owners, ownerOfDesk
+	// An estate with its own people (meridian) is answered for by them: the
+	// head of FinOps holds the practice and the AI desk, the heads of the
+	// teams that run each cloud hold its desk, and every team's head is
+	// recorded as the person its anomalies go to.
+	if p := world.Current(); p != nil {
+		owners, deskOwner = p.Owners, p.DeskOwner
+		if err := seedTeamOwners(db, p.TeamOwner); err != nil {
+			return 0, 0, err
+		}
+	}
+	for _, who := range owners {
 		has, err := mk.Exists(who)
 		if err != nil {
 			return accounts, moved, fmt.Errorf("looking up %s: %w", who, err)
@@ -137,15 +150,15 @@ func SeedOwners(db *sql.DB, mk AccountMaker, seededBy string) (accounts, moved i
 	// Distribute, but only what nobody has deliberately placed. An agent whose
 	// owner is not the seeding account has been hired or transferred by a
 	// person, and this must not undo that.
-	desks := make([]string, 0, len(ownerOfDesk))
-	for d := range ownerOfDesk {
+	desks := make([]string, 0, len(deskOwner))
+	for d := range deskOwner {
 		desks = append(desks, d)
 	}
 	sort.Strings(desks) // a map range would make the journal a different story each run
 
 	for _, desk := range desks {
 		res, err := db.Exec(`UPDATE analysts SET owner=? WHERE desk=? AND owner=?`,
-			ownerOfDesk[desk], desk, seededBy)
+			deskOwner[desk], desk, seededBy)
 		if err != nil {
 			return accounts, moved, fmt.Errorf("placing the %s desk: %w", desk, err)
 		}
@@ -167,4 +180,23 @@ func SeedOwners(db *sql.DB, mk AccountMaker, seededBy string) (accounts, moved i
 		}
 	}
 	return accounts, moved, nil
+}
+
+// seedTeamOwners records each team's owner once; a team whose owner a person
+// has already set keeps it.
+func seedTeamOwners(db *sql.DB, owners map[string]string) error {
+	if err := EnsureTeamOwner(db); err != nil {
+		return err
+	}
+	teams := make([]string, 0, len(owners))
+	for t := range owners {
+		teams = append(teams, t)
+	}
+	sort.Strings(teams)
+	for _, t := range teams {
+		if _, err := db.Exec(`INSERT OR IGNORE INTO teams(name, owner) VALUES (?,?)`, t, owners[t]); err != nil {
+			return fmt.Errorf("recording the owner of %s: %w", t, err)
+		}
+	}
+	return nil
 }
