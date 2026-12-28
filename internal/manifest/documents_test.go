@@ -27,8 +27,9 @@ import (
 	"testing"
 )
 
-// Sources scanned. Both are prose a person is told to read, and both cite
-// documents by name. Go comments are deliberately NOT scanned: they cite the
+// Sources scanned: prose a person is told to read, which cites documents by
+// name. The invariants' texts are read too (invariantTexts below): they were
+// part of CLAUDE.md until 2026-12-28, and the names they cite moved with them. Go comments are deliberately NOT scanned: they cite the
 // same specifications hundreds of times over, which would say nothing this
 // does not already say, and the failure would name a file rather than the
 // sentence that has gone stale.
@@ -71,11 +72,25 @@ func documentNames(text string) []string {
 // CLAUDE.md's own section says where these live and why they are not here.
 func specElsewhere(name string) bool { return strings.HasSuffix(name, "-SPEC.md") }
 
+// invariantTexts is every file under docs/invariants, as a source. None found
+// is a failure: the names those texts cite would stop being judged in silence.
+func invariantTexts(t *testing.T, r string) []string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(r, "docs", "invariants", "*.md"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no text under docs/invariants (%v), so the names cited there were not measured", err)
+	}
+	for i, p := range paths {
+		paths[i] = "docs/invariants/" + filepath.Base(p)
+	}
+	return paths
+}
+
 func TestEveryDocumentThisRepositoryNamesCanBeFound(t *testing.T) {
 	r := root(t)
 
 	seen := map[string][]string{} // name -> the sources that cite it
-	for _, src := range documentSources {
+	for _, src := range append(invariantTexts(t, r), documentSources...) {
 		raw, err := os.ReadFile(filepath.Join(r, src))
 		if err != nil {
 			t.Fatalf("%s: %v (this gate cannot judge a source it cannot read)", src, err)
