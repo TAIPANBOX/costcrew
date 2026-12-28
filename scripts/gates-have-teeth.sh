@@ -1803,6 +1803,85 @@ run_case 'documents: a dangling bare name right after a URL is still caught' \
 	$'`docs/stack-connection.md` says what this console writes' \
 	$'https://github.com/TAIPANBOX/estate-gates/blob/main/PROVEN.md and `docs/stack-connections.md` says what this console writes'
 
+# Invariant 118: CLAUDE.md lists the invariants, docs/invariants holds their
+# text. The planted citation is written with an \x escape, because this script is
+# a tracked file the gate reads.
+run_case 'invariant index: a text no line of CLAUDE.md names' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'named by no line of CLAUDE.md' \
+	CLAUDE.md \
+	$'- 99 An amount too large for 64 bits is refused, never wrapped.\n' \
+	$''
+run_case 'invariant index: a line with no text behind it' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'does not hold it' \
+	CLAUDE.md \
+	$'- 99 An amount too large for 64 bits is refused, never wrapped.\n' \
+	$'- 99 An amount too large for 64 bits is refused, never wrapped.\n- 999 A rule nobody wrote down.\n'
+run_case 'invariant index: one invariant listed twice' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'lists invariant 99 twice' \
+	CLAUDE.md \
+	$'- 99 An amount too large for 64 bits is refused, never wrapped.\n' \
+	$'- 99 An amount too large for 64 bits is refused, never wrapped.\n- 99 An amount too large for 64 bits is refused, never wrapped.\n'
+run_case 'invariant index: the title in the list is not the one in the file' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'has two titles' \
+	CLAUDE.md \
+	$'- 99 An amount too large for 64 bits is refused, never wrapped.\n' \
+	$'- 99 An amount too large for 64 bits is reported, never wrapped.\n'
+run_case 'invariant index: a text that opens with another number' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'does not open with' \
+	docs/invariants/99.md \
+	$'99. **An amount too large' \
+	$'98. **An amount too large'
+run_case 'invariant index: a citation of an invariant nobody wrote' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'and there is none' \
+	docs/stack-connection.md \
+	$'# How CostCrew connects to the stack, and why it cannot break it\n' \
+	$'# How CostCrew connects to the stack, and why it cannot break it\n\nSee CLAUDE\x2emd invariant 999.\n'
+run_case 'invariant index: the section renamed, so nothing is measured' \
+	fail \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'measured nothing' \
+	CLAUDE.md \
+	$'\n## Invariants\n' \
+	$'\n## Rules\n'
+run_case 'invariant index: a title reworded in both places' \
+	pass \
+	./internal/manifest \
+	$'^TestTheInvariantsAreIndexed$' \
+	$'' \
+	CLAUDE.md \
+	$'is refused, never wrapped.' \
+	$'is refused and never wrapped.' \
+	docs/invariants/99.md \
+	$'is refused, never wrapped.' \
+	$'is refused and never wrapped.'
+run_case 'documents: a name nobody can open in the text of an invariant' \
+	fail \
+	./internal/manifest \
+	$'TestEveryDocumentThisRepositoryNamesCanBeFound' \
+	$'nobody can open' \
+	docs/invariants/99.md \
+	$'99. **An amount too large for 64 bits is refused, never wrapped.**' \
+	$'99. **An amount too large for 64 bits is refused, never wrapped.** See `docs/no-such-page.md`.'
+
 # Invariant 83: no tracked file quotes the owner or attributes a decision to
 # him by name. Every planted string is assembled from pieces ('@''...',
 # "Y"'urii') or written as \x escapes, because this script is itself a
