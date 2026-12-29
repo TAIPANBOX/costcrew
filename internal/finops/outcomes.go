@@ -196,6 +196,27 @@ func outcomesLeftOut(us []UnitOutcome) string {
 	return leftOut(sum)
 }
 
+// feedOfEstimates is the refusal of a feed whose units have outcomes this month,
+// no spend in the ledger and an amount priced at the fallback rate; "" otherwise.
+// Units that spent nothing at all have no feed figure either, and leave the
+// cost per outcome to the runs.
+func feedOfEstimates(us []UnitOutcome) string {
+	var cost money.Cents
+	var estimate money.Micros
+	var n int
+	for _, u := range us {
+		cost += u.AICost
+		estimate += u.Estimate
+		n += u.Outcomes
+	}
+	if n == 0 || cost != 0 || estimate == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the units' own outcome feed has %d business outcomes this month, and their teams have no spend in "+
+		"the ledger: %s of theirs was priced at the gateway's fallback rate. That is an estimate and not a bill, so there is "+
+		"no cost to divide. The cost per successful run is another measure and does not take its place.", n, inFull(estimate))
+}
+
 // outcomeSummary is the cost per outcome across every unit that reports
 // one, the same work done by people alone, and a note naming the widest
 // and narrowest gap.
@@ -236,5 +257,5 @@ func HasOutcomeFeed(db *sql.DB, month string) (bool, error) {
 		return false, err
 	}
 	_, _, ok := outcomeSummary(us)
-	return ok, nil
+	return ok || feedOfEstimates(us) != "", nil
 }

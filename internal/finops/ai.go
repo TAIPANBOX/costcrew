@@ -602,15 +602,10 @@ func AttributionCoverage(db *sql.DB, month string) (pct float64, hasData bool, e
 
 // ------------------------------------------------------------ C7: the AI desk
 
-// aiCallsTableExists is CostPerTaggedCall's own guard: a store built before
-// this step, or one estate.Seed alone has touched, has no ai_calls table at
-// all, and KPIs() must report that as a refusal for this one measure rather
-// than an error for the whole library. In production the table always
-// exists by the time any request reaches here (cmd/costcrew/main.go calls
-// connectors.EnsureFocusSchema once, unconditionally, at every start,
-// before anything is served); this guard is for every OTHER caller of
-// CostPerTaggedCall that builds its own store without repeating that
-// sequence -- KPIs()'s own existing tests among them.
+// aiCallsTableExists guards every read of ai_calls: a store nobody has ever
+// pointed the tokenfuse-focus reader at has no such table, and that is nothing
+// to report rather than a database error. KPIs() must never fail outright
+// because one measure's own table is missing.
 func aiCallsTableExists(db *sql.DB) (bool, error) {
 	var n int
 	err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ai_calls'`).Scan(&n)
@@ -666,8 +661,9 @@ func AIByModel(db *sql.DB, month string) ([]ModelAIRow, error) {
 }
 
 // OutcomeCountsByAgent is how many of an agent's non-blocked calls this
-// month carry an outcome (x_outcome, non-empty): the denominator
-// CostPerTaggedCall divides an agent's own cost by. An
+// month carry an outcome (x_outcome, non-empty): what tells an agent that set
+// none from one whose tagged calls name no run. A charge repeats its call's
+// tag and is not a second one (invariant 119). An
 // agent absent from the returned map tagged zero, the same as an agent
 // present with 0 -- callers key it by AgentAIRow.Agent and treat a missing
 // key as zero, never as an error.
@@ -702,73 +698,6 @@ func BasisCounts(db *sql.DB, month string) (settled, estimated, blocked int, err
 			COALESCE(SUM(basis='blocked' AND `+connectors.CallSQL+`),0)
 		FROM ai_calls WHERE day LIKE ?`, month+"%").Scan(&settled, &estimated, &blocked)
 	return
-}
-
-// CostPerTaggedCall is the cost per outcome as it was counted up to v0.12, by
-// tagged calls and not by runs. It is shown beside the figure that replaced it
-// (Outcomes) until v0.14.0 and then goes.
-//
-// C7-SPEC.md section 2: every agent that spent this month (at least one non-blocked
-// call) contributes its WHOLE cost to the numerator, and every outcome any
-// of them tagged contributes one to the denominator -- an agent whose calls
-// cost money and tagged nothing still counts in the cost, which is the
-// point: a cost per outcome that only ever counted tagged calls would get
-// CHEAPER as an agent tagged less, not more honest. hasVal is false, and
-// agentsWithNone equals agentsTotal, when nothing was tagged at all; the
-// KPI's own refusal names that count, and its Note carries the same count
-// as a caveat even while it reports, when the coverage is only partial.
-//
-// A charge with no call of its own is in its agent's cost, and the tag it
-// repeats from its call is not a second outcome (invariant 119).
-//
-// An agent whose only calls this month were blocked spent nothing and is
-// counted in neither agentsTotal nor agentsWithNone: it never had a cost
-// needing a denominator, so it is not an agent that "set none" -- it is an
-// agent that was not asked. Sum stays in Micros throughout, never rounded
-// to Cents until String() renders it for a reader: invariant 25 applied
-// here the same way deriveCharges already applies it to the daily ledger.
-//
-// A store nobody has ever pointed the tokenfuse-focus reader at (or an
-// older one from before this step) has no ai_calls table at all -- checked
-// first, and treated as "nothing to report" rather than a database error,
-// the same principle the anomalies and tasks queries elsewhere in this file
-// already hold with COALESCE for an empty table, extended here to a table
-// that may not exist yet at all. KPIs() must never fail outright because
-// one measure's own table is missing; this file's own header says why.
-func CostPerTaggedCall(db *sql.DB, month string) (perOutcome money.Micros, hasVal bool, agentsWithNone, agentsTotal int, err error) {
-	has, err := aiCallsTableExists(db)
-	if err != nil {
-		return 0, false, 0, 0, err
-	}
-	if !has {
-		return 0, false, 0, 0, nil
-	}
-	byAgent, err := AIByAgent(db, month)
-	if err != nil {
-		return 0, false, 0, 0, err
-	}
-	counts, err := OutcomeCountsByAgent(db, month)
-	if err != nil {
-		return 0, false, 0, 0, err
-	}
-	var totalCost money.Micros
-	var totalOutcomes int
-	for _, r := range byAgent {
-		if !r.Spent() {
-			continue
-		}
-		agentsTotal++
-		totalCost += r.Cost
-		n := counts[r.Agent]
-		totalOutcomes += n
-		if n == 0 {
-			agentsWithNone++
-		}
-	}
-	if totalOutcomes == 0 {
-		return 0, false, agentsWithNone, agentsTotal, nil
-	}
-	return money.Micros(int64(totalCost) / int64(totalOutcomes)), true, agentsWithNone, agentsTotal, nil
 }
 
 // spendMicrosSQL is a group's spend: what it was billed, less every call the
@@ -808,52 +737,83 @@ func (p PriceBasis) Calls() int {
 	return p.BookCalls + p.FallbackCalls + p.UnreportedCalls + p.UnstatedCalls
 }
 
-// PriceBases reads the month's admitted calls by price basis.
+// PriceBases reads the month's admitted calls by price basis. The amounts are
+// added here and not by the store, so a total past 64 bits is ErrTooLarge and
+// never a wrapped figure (invariant 99).
 func PriceBases(db *sql.DB, month string) (PriceBasis, error) {
 	var p PriceBasis
 	if has, err := aiCallsTableExists(db); err != nil || !has {
 		return p, err
 	}
-	var charges int64
-	if err := db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(billed_microusd),0) FROM ai_calls
-		WHERE day LIKE ? AND blocked=0 AND NOT `+connectors.CallSQL+` AND NOT `+connectors.FallbackPricedSQL, month+"%").Scan(&p.Charges, &charges); err != nil {
-		return p, err
-	}
-	p.ChargesCost = money.Micros(charges)
-	rows, err := db.Query(`SELECT price_basis IS NOT NULL, COALESCE(price_basis,''), model,
-			`+connectors.CallsSQL+`, COALESCE(SUM(billed_microusd),0)
-		FROM ai_calls WHERE day LIKE ? AND blocked=0 AND (`+connectors.CallSQL+` OR `+connectors.FallbackPricedSQL+`)
-		GROUP BY 1, 2, 3 ORDER BY 5 DESC, 2, 3`, month+"%")
+	rows, err := db.Query(`SELECT price_basis IS NOT NULL, COALESCE(price_basis,''), model, billed_microusd,
+			`+connectors.CallSQL+`, CASE WHEN `+connectors.FallbackPricedSQL+` THEN 1 ELSE 0 END
+		FROM ai_calls WHERE day LIKE ? AND blocked=0`, month+"%")
 	if err != nil {
 		return p, err
 	}
 	defer rows.Close()
+	sum := adder{}
+	fallback := map[BasisGroup]*BasisGroup{}
 	for rows.Next() {
-		var reported bool
+		var reported, isCall, isFallback bool
 		var basis, model string
-		var n int
-		var micros int64
-		if err := rows.Scan(&reported, &basis, &model, &n, &micros); err != nil {
-			return p, err
+		var cost money.Micros
+		if err := rows.Scan(&reported, &basis, &model, &cost, &isCall, &isFallback); err != nil {
+			return PriceBasis{}, err
 		}
-		cost := money.Micros(micros)
+		if !isCall && !isFallback {
+			p.Charges++
+			sum.to(&p.ChargesCost, cost)
+			continue
+		}
+		n := 0
+		if isCall {
+			n = 1
+		}
 		switch {
 		case !reported:
 			p.UnreportedCalls += n
-			p.UnreportedCost += cost
+			sum.to(&p.UnreportedCost, cost)
 		case basis == "":
 			p.UnstatedCalls += n
-			p.UnstatedCost += cost
+			sum.to(&p.UnstatedCost, cost)
 		case basis == connectors.PriceBook || basis == connectors.PriceKnown:
 			p.BookCalls += n
-			p.BookCost += cost
+			sum.to(&p.BookCost, cost)
 		default:
 			p.FallbackCalls += n
-			p.FallbackCost += cost
-			p.Fallback = append(p.Fallback, BasisGroup{Basis: basis, Model: model, Calls: n, Cost: cost})
+			sum.to(&p.FallbackCost, cost)
+			k := BasisGroup{Basis: basis, Model: model}
+			g := fallback[k]
+			if g == nil {
+				g = &BasisGroup{Basis: basis, Model: model}
+				fallback[k] = g
+			}
+			g.Calls += n
+			sum.to(&g.Cost, cost)
 		}
 	}
-	return p, rows.Err()
+	if err := rows.Err(); err != nil {
+		return PriceBasis{}, err
+	}
+	if sum.over {
+		return PriceBasis{}, ErrTooLarge
+	}
+	for _, g := range fallback {
+		p.Fallback = append(p.Fallback, *g)
+	}
+	// The largest first, ties on the basis and then the model (invariant 7).
+	sort.Slice(p.Fallback, func(i, j int) bool {
+		x, y := p.Fallback[i], p.Fallback[j]
+		if x.Cost != y.Cost {
+			return x.Cost > y.Cost
+		}
+		if x.Basis != y.Basis {
+			return x.Basis < y.Basis
+		}
+		return x.Model < y.Model
+	})
+	return p, nil
 }
 
 // PIIKind is one kind of personal data and how many times the gateway's

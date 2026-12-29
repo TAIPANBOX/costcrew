@@ -53,8 +53,7 @@
     {{else if .Outcomes.HasVal}}<p><strong>{{.Outcomes.Shown}} USD per successful run</strong>. {{.Outcomes.Rule}}</p>
     {{with .Outcomes.Gap}}<p>{{.}}</p>{{end}}
     {{else}}<p>No figure: {{.Outcomes.NoFigure}}</p>{{end}}
-    {{if .FromFeed}}<p class="note">The KPI page divides by the units' own business outcomes instead, because this console has a feed of them.</p>{{end}}
-    {{if .PreviousRule}}<p class="note">{{.PreviousRule}}</p>{{end}}
+    {{if .FromFeed}}<p class="note">The KPI page reads the units' own business outcomes instead, because this console has a feed of them.</p>{{end}}
     <p class="note">A run's outcome is the last one its calls set. {{if .Outcomes.Success}}A run succeeded when that is {{range $i, $s := .Outcomes.Success}}{{if $i}} or {{end}}<code>{{$s}}</code>{{end}}, which the <a href="/connectors/tokenfuse-focus">connector</a> sets. {{end}}<a href="/ai/runs#outcomes">Every outcome, with its runs and what they cost</a>.</p>
   </div>
 </div>
@@ -81,10 +80,35 @@
   </table>
   </div>
 </div>
+<div class="panel" id="cache">
+  <h2>Cache hit rate</h2>
+  <div class="body">
+    {{if .CacheRefused}}<p>No figure: {{.CacheRefused}}</p>
+    {{else}}
+    {{if .Cache.Calls}}<p><strong>{{.Cache.Share}} of input tokens</strong> were read from the model's cache this month. {{.Cache.Coverage}}</p>
+    <p class="note">Read tokens over all input tokens (uncached, cache reads and cache writes), of the calls the gateway did not refuse. A call with no input at all is in neither side.</p>
+    {{else if .Cache.NoData}}<p>No figure: none of the {{.Cache.NoData}} {{plural .Cache.NoData "call" "calls"}} with input this month carries cache counts. TokenFuse writes them from version 1.26.</p>
+    {{else}}<p>No figure: no call of this month has input.</p>{{end}}{{end}}
+  </div>
+  {{if .Cache.Rows}}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Agent</th><th>Model</th><th class="num">Cache hit rate</th><th class="num">Calls with counts</th><th class="num">Calls without</th></tr></thead>
+    <tbody>
+    {{range .Cache.Rows}}
+      <tr><td>{{.Agent}}</td><td><code>{{.Model}}</code></td><td class="num">{{if .Calls}}{{.Share}}{{else}}—{{end}}</td><td class="num">{{.Calls}}</td><td class="num">{{.NoData}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
+</div>
+
 <div class="panel" id="price-basis">
   <h2>Price basis</h2>
   <div class="body">
     <p class="note">The gateway prices each call from its price book; a model the book has no price for is priced at the gateway's fallback rate, which can be many times the real price. From the version that adds <code>x_price_basis</code> to its export, each row says which, and this console keeps a fallback-priced amount out of spend and shows it here.</p>
+    {{if .BasisRefused}}<p>No split by price basis: {{.BasisRefused}}</p>{{end}}
     {{if .Basis.BookCalls}}<p>Priced from the book: {{.Basis.BookCalls}} {{plural .Basis.BookCalls "call" "calls"}}, {{.Basis.BookCost}}.</p>{{end}}
     {{if or .Basis.FallbackCalls .Basis.FallbackCost}}<p><strong>Fallback-priced: {{if .Basis.FallbackCalls}}{{.Basis.FallbackCalls}} {{plural .Basis.FallbackCalls "call" "calls"}}{{else}}charges with no call of their own{{end}}, {{.Basis.FallbackCost}}</strong>, the gateway's estimate, not a bill, and not in this month's spend.</p>{{end}}
     {{if .Basis.UnreportedCalls}}<p class="note">Price basis not reported by this gateway version: {{.Basis.UnreportedCalls}} {{plural .Basis.UnreportedCalls "call" "calls"}} ({{.Basis.UnreportedCost}}) came from an export without the column, so whether {{if eq .Basis.UnreportedCalls 1}}it was{{else}}any of them was{{end}} priced at the fallback rate cannot be told. They are counted as spend, as they always were.</p>{{end}}

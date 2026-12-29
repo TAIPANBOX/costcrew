@@ -573,8 +573,19 @@ func inFull(m money.Micros) string {
 	return m.String()
 }
 
-// NoFigure says why there is nothing to divide by, or "" when there is.
+// NoFigure says why there is nothing to divide by, or "" when there is. With
+// no successful run it still names what the fallback price left out of every
+// cost (invariant 103).
 func (o RunOutcomes) NoFigure() string {
+	why := o.noFigure()
+	if why == "" || o.Successful > 0 || o.Estimate == 0 {
+		return why // with successes the reason names the amount itself
+	}
+	return why + " " + inFull(o.Estimate) + " was priced at the gateway's fallback rate. That is an estimate and not a bill, " +
+		"so it is in no cost here."
+}
+
+func (o RunOutcomes) noFigure() string {
 	if o.HasVal() {
 		return ""
 	}
@@ -597,30 +608,6 @@ func (o RunOutcomes) NoFigure() string {
 	}
 	return s
 }
-
-// PreviousRule is the figure as it was counted before runs were: every agent's
-// spend over the calls that carried an outcome. It stands beside the new one
-// for one minor release, so a reader can see that the counting changed and the
-// spending did not. "" when that rule gave no figure. It leaves the month's
-// estimate out as the new one does.
-func PreviousRule(db *sql.DB, month string, estimate money.Micros) (string, error) {
-	per, has, _, _, err := CostPerTaggedCall(db, month)
-	if err != nil || !has {
-		return "", err
-	}
-	without := ""
-	if estimate > 0 {
-		without = ", the fallback-priced amount left out of it too"
-	}
-	return PreviousRuleLabel + ": " + per.String() + " USD per tagged call" + without + ". " + RuleChanged, nil
-}
-
-const (
-	PreviousRuleLabel = "Previous rule"
-	// RuleChanged is the sentence that goes with it.
-	RuleChanged = "Up to v0.12 every call that carried an outcome was counted as one, so a run that set its outcome " +
-		"on three calls was counted three times. The way of counting changed, not the spending; the old figure is shown until v0.14.0."
-)
 
 // outcomeRowsShown is how many outcomes the table lists by name.
 const outcomeRowsShown = 50

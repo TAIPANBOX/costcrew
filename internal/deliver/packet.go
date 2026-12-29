@@ -23,6 +23,7 @@ package deliver
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -952,7 +953,9 @@ func aiSpendSection(db *sql.DB) string {
 		return ""
 	}
 	basis, err := finops.PriceBases(db, month)
-	if err != nil {
+	if errors.Is(err, finops.ErrTooLarge) {
+		return fmt.Sprintf("The AI desk's month (%s)\n  refused, %s\n", month, err)
+	} else if err != nil {
 		return ""
 	}
 	pii, err := finops.PIIFindings(db, month)
@@ -965,7 +968,12 @@ func aiSpendSection(db *sql.DB) string {
 	for _, r := range byAgent {
 		calls += r.Calls
 		blockedCalls += r.BlockedCalls
-		total += r.Cost
+		sum, ok := total.Plus(r.Cost)
+		if !ok {
+			// Each price basis fits and the desk's total does not (invariant 99).
+			return fmt.Sprintf("The AI desk's month (%s)\n  refused, %s\n", month, finops.ErrTooLarge)
+		}
+		total = sum
 	}
 
 	var b strings.Builder
@@ -1093,8 +1101,7 @@ func aiSpendSection(db *sql.DB) string {
 }
 
 // unitEconomicsSection is unit-econ-ai's own packet: what one successful run
-// cost each agent (invariant 121), the figure under the rule before beside it,
-// and one sentence naming every agent that spent and set no outcome. The
+// cost each agent (invariant 121), and one sentence naming every agent that spent and set no outcome. The
 // outcomes themselves are text from a file and are not in it. Omitted until
 // real AI spend has landed, as aiSpendSection above.
 func unitEconomicsSection(db *sql.DB) string {
@@ -1126,17 +1133,13 @@ func unitEconomicsSection(db *sql.DB) string {
 	}
 
 	var lines, noOutcome []string
-	changed := false
 	for _, r := range byAgent {
 		if !r.Spent() {
 			continue // nothing spent; not a gap, nothing to divide either
 		}
 		a := parts[r.Agent]
 		tail := a.Counts() + "; " + r.Cost.String() + " total"
-		if n := counts[r.Agent]; n > 0 {
-			tail += fmt.Sprintf("; previous rule %s per tagged call, n=%d", money.Micros(int64(r.Cost)/int64(n)), n)
-			changed = true
-		} else if a.Successful+a.Failed+a.Ambiguous == 0 {
+		if counts[r.Agent] == 0 && a.Successful+a.Failed+a.Ambiguous == 0 {
 			noOutcome = append(noOutcome, r.Agent)
 			continue
 		}
@@ -1162,9 +1165,6 @@ func unitEconomicsSection(db *sql.DB) string {
 	} else {
 		b.WriteString("Counted by runs: an agent's whole cost of the runs that ended with an outcome, failed ones " +
 			"included, over the ones that succeeded. A range adds what it spent with no outcome.\n")
-	}
-	if changed {
-		b.WriteString(finops.RuleChanged + "\n")
 	}
 	for _, l := range lines {
 		b.WriteString(l)
@@ -1343,38 +1343,32 @@ func executiveSection(db *sql.DB) string {
 // catchable at all.
 func executiveFigureLine(f finops.ExecutiveFigure) string {
 	if f.Blocked != "" {
-		if f.Was != "" {
-			return fmt.Sprintf("%s: refused, %s\n  %s\n", f.Name, f.Blocked, f.Was)
-		}
 		return fmt.Sprintf("%s: refused, %s\n", f.Name, f.Blocked)
 	}
 	if !f.HasVal {
 		return "" // neither a value nor a refusal: nothing here to say, never invented
 	}
-	was := ""
-	if f.Was != "" || f.Open {
-		was = "  " + f.Note + "\n"
-	}
-	if f.Was != "" {
-		was += "  " + f.Was + "\n"
+	note := ""
+	if f.Open {
+		note = "  " + f.Note + "\n"
 	}
 	switch {
 	case !f.HasPeriod:
-		return fmt.Sprintf("%s: %s (no previous period)\n", f.Name, f.ShownUnit()) + was
+		return fmt.Sprintf("%s: %s (no previous period)\n", f.Name, f.ShownUnit()) + note
 	case !f.PrevHasVal:
 		reason := f.PrevBlocked
 		if reason == "" {
 			reason = "no cost in that period"
 		}
-		return fmt.Sprintf("%s: %s (previous period: refused, %s)\n", f.Name, f.ShownUnit(), reason) + was
+		return fmt.Sprintf("%s: %s (previous period: refused, %s)\n", f.Name, f.ShownUnit(), reason) + note
 	case !f.HasDelta:
-		return fmt.Sprintf("%s: %s (was %s; no change stated: %s)\n", f.Name, f.ShownUnit(), f.Prev(), f.NoDelta) + was
+		return fmt.Sprintf("%s: %s (was %s; no change stated: %s)\n", f.Name, f.ShownUnit(), f.Prev(), f.NoDelta) + note
 	}
 	delta := fmt.Sprintf("%+.2f", f.Delta) // a one-cent move is a real change
 	if strings.HasPrefix(f.Unit, "%") {
 		delta = fmt.Sprintf("%+.1f", f.Delta)
 	}
-	return fmt.Sprintf("%s: %s (was %s, %s)\n", f.Name, f.ShownUnit(), f.Prev(), delta) + was
+	return fmt.Sprintf("%s: %s (was %s, %s)\n", f.Name, f.ShownUnit(), f.Prev(), delta) + note
 }
 
 // movedDesksSection is the last three posted explanations -- any analyst's,

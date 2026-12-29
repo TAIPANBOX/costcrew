@@ -5,7 +5,7 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
   An agent sets an outcome on a call, and what succeeds or fails is the run. The
   figure is what every run with an outcome cost, the failed ones included, over
   the runs that succeeded. While some runs have no outcome it is shown as a
-  range, and the figure under the rule before stands beside it for one release.
+  range.
 
   # @test:TestCostPerOutcomeIsPerRunAndMatchesThePublishedFixture
   # @test:TestThePublishedSetIsTheOneItsSourceNames
@@ -30,7 +30,7 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
 
   # @test:TestNoSuccessfulRunIsNoFigure
   # @test:TestTheKPIRefusesWithAReasonAndNeverANumber
-  # @test:TestThePagesRefuseWithNoSuccessfulRunAndKeepTheOldFigure
+  # @test:TestThePagesRefuseWithNoSuccessfulRun
   Scenario: With no successful run there is a reason and no number
     Given a month in which no run succeeded
     When the KPI library is read
@@ -65,7 +65,7 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
     Then the outcome table is the same every time
 
   # @test:TestARunOfTwoAgentsIsOneRunAndEachPaysTheirPart
-  # @test:TestTheUnitEconomicsPacketCarriesBothRulesPerAgent
+  # @test:TestTheUnitEconomicsPacketCarriesEachAgentsFigure
   # @test:TestTheUnitEconomicsPacketOfAnAgentWithNoSuccess
   Scenario: A run of two agents is one run, and each pays its own part
     Given a run two agents worked in
@@ -83,12 +83,14 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
     And a setting that cannot be used refuses the figure and never falls back
 
   # @test:TestThePagesShowTheCostOfASuccessfulRunAsARange
-  # @test:TestTheKPIIsARangeWithTheOldFigureBesideIt
-  # @test:TestTheKPIsToolGivesTheRangeAndBothRules
-  Scenario: Both rules are shown, each with its name
+  # @test:TestTheKPIIsARangeFromThePublishedTrace
+  # @test:TestTheKPIsToolGivesTheRange
+  # @test:TestThePagesShowTheCostOfASuccessfulRunAsARange
+  Scenario: One figure is shown, by runs
     Given an import with a run that has no outcome
     When the KPI page, the AI page and the analyst's tool are read
-    Then each shows the range, what it is made of and the figure under the previous rule
+    Then each shows the range and what it is made of
+    And none shows a figure counted by tagged calls
 
   # @test:TestADifferenceIsStatedOnlyBetweenTwoFiguresCountedAlike
   # @test:TestTheLeadershipTileStatesNoChangeAcrossAnOpenRange
@@ -123,7 +125,7 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
   # @test:TestEveryPageNamesTheEstimateTheFigureLeavesOut
   # @test:TestTheUnitEconomicsPacketNamesEachAgentsOwnFigureAndEstimate
   # @test:TestTheExecutiveLineOfAnOpenFigureKeepsItsNote
-  # @test:TestTheKPIsToolGivesTheRangeAndBothRules
+  # @test:TestTheKPIsToolGivesTheRange
   Scenario: A figure that leaves an estimate out says how much
     Given successful runs of which some were priced at the gateway's fallback rate
     When the figure is read on any page, in a packet or by the tool
@@ -162,3 +164,24 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
     Given a month whose amounts do not fit together, or a setting that cannot be used
     When the AI page is read
     Then the figure is refused with the reason and the actions are still counted
+
+  # @test:TestTheRefusalWithNoSuccessfulRunNamesTheFallbackAmount
+  Scenario: A refusal for want of a successful run names the estimate
+    Given a month with no successful run and an amount priced at the fallback rate
+    When the cost per outcome is read
+    Then the refusal names that amount and says it is an estimate and not a bill
+
+  # @test:TestAFeedWhoseTeamsSpentOnlyAtTheFallbackRateSaysSo
+  Scenario: A feed whose teams spent only at the fallback rate is refused, not replaced
+    Given a business outcome feed whose units' spend was all priced at the fallback rate
+    When the KPI library is read
+    Then the cost per outcome refuses and says so
+    And it does not give the figure per successful run in its place
+
+  # @test:TestPriceBasesRefusesATotalPastSixtyFourBits
+  # @test:TestTheAIPageRefusesThePriceBasisItCannotAdd
+  # @test:TestTheAISpendSectionRefusesATotalItCannotAdd
+  Scenario: A price basis total too large to hold is refused
+    Given calls whose amounts do not fit in 64 bits together
+    When the AI page or the analyst's packet adds them up
+    Then it says the total is too large and prints no wrapped figure

@@ -10,7 +10,7 @@ package finops_test
 // function has no green state to have been broken from. cost-per-outcome
 // itself was always Blocked, unconditionally (kpi.go's own comment said so
 // before this step, verbatim: "the business metric this would divide by is
-// not connected"), so the two KPI-level tests below are red the ordinary
+// not connected"), so the KPI-level tests below are red the ordinary
 // way too: HasVal and Value could never have been anything but false and
 // empty.
 
@@ -100,164 +100,19 @@ func TestBasisCountsSplitsSettledEstimatedBlocked(t *testing.T) {
 	}
 }
 
-// TestCostPerOutcomeReportsOnceAnyOutcomeExists is the fixture case: both
-// real agents (triage-aws, forecaster) tag exactly one outcome each, so the
-// desk-wide figure is their combined cost over their combined outcome
-// count, and neither counts as "set none" -- the fixture alone cannot prove
-// that sentence; TestCostPerOutcomeCountsAnAgentWithCostAndNoOutcome does.
-func TestCostPerOutcomeReportsOnceAnyOutcomeExists(t *testing.T) {
-	db := bareDB(t)
-	month := importFixture(t, db, false)
-
-	perOutcome, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, month)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasVal {
-		t.Fatal("hasVal = false, want true: two of the fixture's agents tag an outcome")
-	}
-	// (7000 + 28000) micros over 2 outcomes = 17500 micros/outcome exactly.
-	if perOutcome != 17_500 {
-		t.Errorf("perOutcome = %d micros, want 17500 (35000 total over 2 outcomes)", perOutcome)
-	}
-	if total != 2 {
-		t.Errorf("agentsTotal = %d, want 2 (triage-aws, forecaster; deep-analysis spent nothing)", total)
-	}
-	if withNone != 0 {
-		t.Errorf("agentsWithNone = %d, want 0: both agents that spent this month tagged an outcome", withNone)
-	}
-}
-
-// TestCostPerOutcomeCountsAnAgentWithCostAndNoOutcome is C7-SPEC.md section
-// 4's own boundary ("an agent with cost and no outcome"), planted by hand
-// because the fixture's own two real agents both tag one outcome each. It
-// also proves the "count blocked rows as cost" mutant this step names: a
-// third agent whose only call is blocked spends nothing and must be
-// excluded from both counts, not read as a third agent that "set none".
-//
-// perOutcome pools BOTH real agents' cost over the one outcome either of
-// them tagged (CostPerOutcome's own doc comment: "an agent whose calls cost
-// money and tagged nothing still counts in the cost"), so it is
-// untagged-agent's 3,000,000 micros landing in the SAME denominator as
-// tagged-agent's 5,000,000 that this test actually proves; a version that
-// silently dropped the untagged agent's cost from the numerator would still
-// pass a test that only checked tagged-agent's own share.
-func TestCostPerOutcomeCountsAnAgentWithCostAndNoOutcome(t *testing.T) {
-	db := bareDB(t)
-	if err := connectors.EnsureFocusSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	plantAICall(t, db, aiCallRow{
-		Agent: "tagged-agent", Model: "claude-haiku-4-5", Day: "2026-09-05",
-		Micros: 5_000_000, Outcome: "case_resolved",
-	})
-	plantAICall(t, db, aiCallRow{
-		Agent: "untagged-agent", Model: "claude-sonnet-4-5", Day: "2026-09-05",
-		Micros: 3_000_000, // real cost, no outcome
-	})
-	plantAICall(t, db, aiCallRow{
-		Agent: "blocked-only-agent", Model: "claude-opus-4-5", Day: "2026-09-05",
-		Micros: 0, Blocked: true, Basis: "blocked",
-	})
-
-	perOutcome, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, "2026-09")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasVal {
-		t.Fatal("hasVal = false, want true: tagged-agent tags an outcome")
-	}
-	if perOutcome != 8_000_000 {
-		t.Errorf("perOutcome = %d micros, want 8000000 (5000000 + 3000000, the desk's whole "+
-			"real cost, over the one outcome tagged-agent tagged)", perOutcome)
-	}
-	if total != 2 {
-		t.Errorf("agentsTotal = %d, want 2 (tagged-agent, untagged-agent; the blocked-only "+
-			"agent spent nothing and must not be counted as a third)", total)
-	}
-	if withNone != 1 {
-		t.Errorf("agentsWithNone = %d, want 1 (untagged-agent only)", withNone)
-	}
-}
-
 // TestCostPerOutcomeRefusesWithACountWhenNoOutcomeExists is the whole-month
 // refusal: every agent that spent this month tagged nothing.
 func TestCostPerOutcomeRefusesWithACountWhenNoOutcomeExists(t *testing.T) {
-	db := bareDB(t)
+	db := kpiDB(t)
 	if err := connectors.EnsureFocusSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	plantAICall(t, db, aiCallRow{Agent: "a1", Model: "claude-haiku-4-5", Day: "2026-09-05", Micros: 1_000_000})
 	plantAICall(t, db, aiCallRow{Agent: "a2", Model: "claude-haiku-4-5", Day: "2026-09-05", Micros: 2_000_000})
 
-	perOutcome, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, "2026-09")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hasVal {
-		t.Fatalf("hasVal = true with nothing tagged this month, perOutcome=%d", perOutcome)
-	}
-	if total != 2 || withNone != 2 {
-		t.Errorf("agentsTotal=%d agentsWithNone=%d, want 2 and 2 (both agents spent and "+
-			"tagged nothing)", total, withNone)
-	}
-}
-
-// TestCostPerOutcomeRefusesOnAnEmptyMonth is the plainer refusal: nothing
-// spent on the AI desk at all this month, agentsTotal itself is 0.
-func TestCostPerOutcomeRefusesOnAnEmptyMonth(t *testing.T) {
-	db := bareDB(t)
-	if err := connectors.EnsureFocusSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	_, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, "2026-09")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hasVal || total != 0 || withNone != 0 {
-		t.Errorf("hasVal=%v total=%d withNone=%d, want false, 0, 0 on an empty month",
-			hasVal, total, withNone)
-	}
-}
-
-// TestCostPerOutcomeSumsMicrosExactlyNotCentsPerRow is the mutant this step
-// names by its own words: sum cents per row before the total. Ten calls at
-// 3,500 micros ($0.0035) each, all landing on one agent, one of them tagged:
-// AIByAgent's own SQL sums them exactly (35,000 micros), and CostPerOutcome
-// must carry that exact figure through its own desk-wide sum untouched.
-// Proven by hand: mutating CostPerOutcome's accumulation to round EACH
-// agent's cost to its own nearest cent before adding it in (35,000 micros,
-// 3.5 cents, rounds to 4 cents = 40,000 micros) turned this test red,
-// wanting 35000 and getting 40000, then reverted -- named in the PR body
-// rather than kept as a scripts/gates-have-teeth.sh case, the same way
-// charges_query.go's other security layers are proven by hand there.
-// Summing the exact Micros and never touching Cents anywhere in the path
-// (invariant 25's own property) is what this test guards going forward.
-func TestCostPerOutcomeSumsMicrosExactlyNotCentsPerRow(t *testing.T) {
-	db := bareDB(t)
-	if err := connectors.EnsureFocusSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 10; i++ {
-		outcome := ""
-		if i == 0 {
-			outcome = "case_resolved" // one outcome for the whole agent's cost
-		}
-		plantAICall(t, db, aiCallRow{
-			Agent: "sub-cent-agent", Model: "claude-haiku-4-5", Day: "2026-09-05",
-			Micros: 3_500, Outcome: outcome,
-		})
-	}
-	perOutcome, hasVal, _, _, err := finops.CostPerTaggedCall(db, "2026-09")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasVal {
-		t.Fatal("hasVal = false, want true: one of the ten calls tags an outcome")
-	}
-	if perOutcome != 35_000 {
-		t.Errorf("perOutcome = %d micros, want 35000 (10 x 3500, summed exactly, over 1 "+
-			"outcome); rounding each call to cents first would give 0", perOutcome)
+	k := cpoKPI(t, db, "2026-09")
+	if k.HasVal || k.Value != "" || !strings.Contains(k.Blocked, "2 of 2 agents that spent this month have none") {
+		t.Errorf("with nothing tagged the KPI reads %q, refusal %q", k.Value, k.Blocked)
 	}
 }
 

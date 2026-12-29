@@ -1,8 +1,7 @@
 # Cost per outcome: counted by runs, as TokenFuse and verdryx count it
 
-An agent sets an outcome on a call (`x_outcome`). What succeeds or fails is the run. From v0.13.0 CostCrew counts runs;
-until v0.12 it counted tagged calls, and an agent that tagged each step of a case made its figure cheaper without doing
-more work.
+An agent sets an outcome on a call (`x_outcome`). What succeeds or fails is the run, so CostCrew counts runs: a run
+that tagged each step of a case is one outcome.
 
 ## The figure
 
@@ -22,7 +21,7 @@ upper = all of the month's AI spend                   / runs that succeeded
   too low by it, and every page that shows the figure names the amount. A month of nothing but estimates has no figure.
 
 On TokenFuse's published trace (`internal/finops/testdata/parity`) five runs succeeded, two did not and one set no outcome:
-6.432249 / 5 = 1.29 and 6.527752 / 5 = 1.31, where the rule before gave 0.73.
+6.432249 / 5 = 1.29 and 6.527752 / 5 = 1.31.
 
 ## The last outcome of a run
 

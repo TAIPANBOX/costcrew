@@ -13,7 +13,7 @@
     {{range .KPIs}}
       <tr id="kpi-{{.ID}}">
         <td class="tight">{{.Group}}</td>
-        <td><strong>{{.Name}}</strong>{{if .Note}}<span class="sub">{{.Note}}</span>{{end}}{{if .Blocked}}<span class="sub">{{.Blocked}}</span>{{end}}{{if .Was}}<span class="sub">{{.Was}}</span>{{end}}</td>
+        <td><strong>{{.Name}}</strong>{{if .Note}}<span class="sub">{{.Note}}</span>{{end}}{{if .Blocked}}<span class="sub">{{.Blocked}}</span>{{end}}</td>
         <td class="num">{{if .HasVal}}{{.Shown}}{{if .Unit}} {{.Unit}}{{end}}{{else}}—{{end}}</td>
         <td class="tight">{{.Target}}</td>
         <td class="tight">

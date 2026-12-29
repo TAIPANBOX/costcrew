@@ -46,6 +46,28 @@
   {{end}}
 </div>
 
+<div class="panel" id="by-model">
+  <h2>Outcome by model</h2>
+  <div class="body">
+    {{if .OutcomesRefused}}<p>No table: {{.OutcomesRefused}}</p>{{else}}
+    <p class="note">Each agent's runs that set an outcome, by the model they called. A run that called more than one model is in no row, and nor is a run with no outcome. This is an observation of what ran, not advice: the runs given to two models need not be the same work.</p>
+    {{if not .Models}}<p>No run this month set an outcome and used one model.</p>{{end}}{{end}}
+  </div>
+  {{if .Models}}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Agent</th><th>Model</th><th class="num">Runs with an outcome</th><th class="num">Succeeded</th><th class="num">Success rate</th><th class="num">Cost per successful run</th></tr></thead>
+    <tbody>
+    {{range .Models}}
+      <tr><td>{{.Agent}}</td><td><code>{{.Model}}</code></td>{{if .Enough}}<td class="num">{{.Runs}}</td><td class="num">{{.Successful}}</td><td class="num">{{.SuccessShare}}</td><td class="num">{{if .HasVal}}{{.Shown}}{{else}}—{{end}}{{if .Estimate}}<span class="sub">{{.Estimate}} fallback-priced, not in this cost</span>{{end}}</td>{{else}}<td colspan="4" class="note">Too few runs (fewer than 30)</td>{{end}}</tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{if .ModelsMore}}<div class="body"><p class="note">And {{.ModelsMore}} more {{plural .ModelsMore "pair" "pairs"}} with fewer than 30 runs, not listed.</p></div>{{end}}
+  {{end}}
+</div>
+
 <div class="panel">
   <h2>By run</h2>
   <div class="body">

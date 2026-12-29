@@ -158,21 +158,42 @@ func TestAChargeIsNotARunsLastCall(t *testing.T) {
 }
 
 func TestCostPerOutcomeKeepsAChargeAndCountsItsTagOnce(t *testing.T) {
-	check := func(what string, db *sql.DB, none, total int) {
+	check := func(what string, db *sql.DB, tags, spenders int) {
 		t.Helper()
-		per, has, agentsNone, agentsTotal, err := finops.CostPerTaggedCall(db, stepMonth)
+		o, err := finops.Outcomes(db, stepMonth)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// 0.028 over the two tagged calls.
-		if !has || per != 14_000 || agentsNone != none || agentsTotal != total {
-			t.Errorf("%s: %s per outcome (%v), %d of %d agents with none; want 0.014, %d of %d",
-				what, per, has, agentsNone, agentsTotal, none, total)
+		counts, err := finops.OutcomeCountsByAgent(db, stepMonth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tagged := 0
+		for _, n := range counts {
+			tagged += n
+		}
+		byAgent, err := finops.AIByAgent(db, stepMonth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spent := 0
+		for _, r := range byAgent {
+			if r.Spent() {
+				spent++
+			}
+		}
+		// The charge repeats its call's tag: two runs with an outcome and two
+		// tagged calls, never three, and its money is in its run's.
+		if o.Successful != 1 || o.Failed != 1 || tagged != 2 || o.Known != 28_000 {
+			t.Errorf("%s: %d+%d runs and %d tagged calls per outcome, %d micros with an outcome; want 1+1, 2 and 28000",
+				what, o.Successful, o.Failed, tagged, int64(o.Known))
+		}
+		// An agent whose only row this month is a charge still spent.
+		if spent != spenders || o.AgentsSpent != spenders || tags != len(counts) {
+			t.Errorf("%s: %d agents spent (%d by runs), %d tagged; want %d and %d", what, spent, o.AgentsSpent, len(counts), spenders, tags)
 		}
 	}
-	check("a charge beside its call", stepDB(t), 0, 1)
-	// An agent whose only row this month is a charge still spent: its money
-	// stays in the numerator.
+	check("a charge beside its call", stepDB(t), 1, 1)
 	check("a charge alone under its agent", stepDB(t, `UPDATE ai_calls SET agent='`+chargeAlone+`' WHERE `+theCharge), 1, 2)
 }
 

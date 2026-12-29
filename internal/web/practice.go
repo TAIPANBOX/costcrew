@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -227,12 +228,16 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	// The month's admitted calls by the price the gateway settled them at
 	// (invariant 103). A month whose every call was priced off the book has
 	// no row in the ledger and is still a month of real calls.
+	// A month too large to add up refuses that panel and not the page.
 	basis, err := finops.PriceBases(s.db, month)
-	if err != nil {
+	basisRefused := ""
+	if errors.Is(err, finops.ErrTooLarge) {
+		basisRefused = err.Error()
+	} else if err != nil {
 		http.Error(w, "store unavailable", http.StatusInternalServerError)
 		return
 	}
-	real := len(rows) > 0 || basis.Calls() > 0
+	real := len(rows) > 0 || basis.Calls() > 0 || basisRefused != ""
 	if !real {
 		for _, u := range world.AIUnits() {
 			if u.Month != month {
@@ -253,10 +258,14 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var blockedBy []finops.ReasonCount
 	var warn finops.IdentityWarn
 	var pii finops.PIILetThrough
-	var previousRule string
 	fromFeed := false
+	var cache finops.CacheShare
+	cacheRefused := ""
 	if real {
-		if previousRule, err = finops.PreviousRule(s.db, month, outcomes.Estimate); err != nil {
+		cache, err = finops.CacheHits(s.db, month)
+		if errors.Is(err, finops.ErrTooManyTokens) {
+			cacheRefused = err.Error()
+		} else if err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -336,13 +345,16 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		Basis       finops.PriceBasis
 		PII         finops.PIILetThrough
 
-		Outcomes                      finops.RunOutcomes
-		OutcomesRefused, PreviousRule string
-		ActionsNote                   string
-		FromFeed                      bool
+		Outcomes        finops.RunOutcomes
+		OutcomesRefused string
+		ActionsNote     string
+		FromFeed        bool
+		BasisRefused    string
+		Cache           finops.CacheShare
+		CacheRefused    string
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
 		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
-		outcomes, outcomesRefused, previousRule, table.ActionsNote(), fromFeed})
+		outcomes, outcomesRefused, table.ActionsNote(), fromFeed, basisRefused, cache, cacheRefused})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are
@@ -380,6 +392,16 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var models []finops.ModelOutcomeRow
+	modelsMore := 0
+	if real && outcomesRefused == "" {
+		all, err := finops.OutcomesByModel(s.db, month)
+		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
+		models, modelsMore = finops.ModelTable(all)
+	}
 	sum := finops.SummarizeRuns(runs)
 	var restCost, restFallback money.Micros
 	rest := 0
@@ -406,8 +428,10 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		Outcomes        finops.RunOutcomes
 		OutcomeRows     []finops.OutcomeRow
 		OutcomesRefused string
+		Models          []finops.ModelOutcomeRow
+		ModelsMore      int
 	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors, restFallback,
-		outcomes, outcomes.Table(), outcomesRefused})
+		outcomes, outcomes.Table(), outcomesRefused, models, modelsMore})
 }
 
 // thousands groups a large count so a reader can tell a million from ten.

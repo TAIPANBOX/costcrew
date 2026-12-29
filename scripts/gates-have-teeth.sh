@@ -1498,7 +1498,7 @@ run_case 'the executive pack: show a refused KPI as zero' \
 	$'TestExecutiveSectionShowsARefusedKPIAsRefusedNeverZero' \
 	$'does not show cost-per-outcome as refused' \
 	internal/deliver/packet.go \
-	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n\tif f.Blocked != "" {\n\t\tif f.Was != "" {\n\t\t\treturn fmt.Sprintf("%s: refused, %s\\n  %s\\n", f.Name, f.Blocked, f.Was)\n\t\t}\n\t\treturn fmt.Sprintf("%s: refused, %s\\n", f.Name, f.Blocked)\n\t}\n\tif !f.HasVal {\n\t\treturn "" // neither a value nor a refusal: nothing here to say, never invented\n\t}\n' \
+	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n\tif f.Blocked != "" {\n\t\treturn fmt.Sprintf("%s: refused, %s\\n", f.Name, f.Blocked)\n\t}\n\tif !f.HasVal {\n\t\treturn "" // neither a value nor a refusal: nothing here to say, never invented\n\t}\n' \
 	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n'
 # C5-SPEC.md section 4's own named mutant, "rank by current cost": the
 # optimizer's packet section ranks its recommendations by saving, and this
@@ -7473,22 +7473,6 @@ run_case $'per run: a setting that cannot be used falls back to the default' \
 	internal/connectors/successoutcomes.go \
 	$'\t\treturn nil, fmt.Errorf("%w: %w", ErrSuccessOutcomes, err)' \
 	$'\t\t_ = fmt.Errorf("%w: %w", ErrSuccessOutcomes, err)\n\t\treturn []string{DefaultSuccessOutcome}, nil'
-run_case $'per run: /kpis drops the previous rule' \
-	fail \
-	./internal/web \
-	$'TestThePagesShowTheCostOfASuccessfulRunAsARange' \
-	$'/kpis does not say' \
-	internal/web/templates/kpis.html \
-	$'{{if .Was}}<span class="sub">{{.Was}}</span>{{end}}' \
-	$''
-run_case $'per run: /ai drops the previous rule' \
-	fail \
-	./internal/web \
-	$'TestThePagesShowTheCostOfASuccessfulRunAsARange' \
-	$'/ai does not say' \
-	internal/web/templates/ai.html \
-	$'{{if .PreviousRule}}<p class="note">{{.PreviousRule}}</p>{{end}}' \
-	$''
 run_case $'per run: /kpis shows one end of the range' \
 	fail \
 	./internal/web \
@@ -7497,14 +7481,6 @@ run_case $'per run: /kpis shows one end of the range' \
 	internal/web/templates/kpis.html \
 	$'{{.Shown}}' \
 	$'{{.Value}}'
-run_case $'per run: the packet drops the previous rule' \
-	fail \
-	./internal/deliver \
-	$'TestTheUnitEconomicsPacketCarriesBothRulesPerAgent' \
-	$'the packet does not say' \
-	internal/deliver/packet.go \
-	$'\t\t\tchanged = true\n' \
-	$'\t\t\tchanged = false\n'
 run_case $'per run: an estimate left out closes the figure' \
 	fail \
 	./internal/finops \
@@ -7633,14 +7609,6 @@ run_case $'per run: a door\'s spend hides the estimate' \
 	internal/finops/runs.go \
 	$'\tif d.Fallback == 0 {' \
 	$'\tif d.Fallback >= 0 {'
-run_case $'per run: the previous rule hides the estimate' \
-	fail \
-	./internal/web \
-	$'TestEveryPageNamesTheEstimateTheFigureLeavesOut' \
-	$'left out of it too' \
-	internal/finops/runoutcomes.go \
-	$'\tif estimate > 0 {\n\t\twithout' \
-	$'\tif estimate < 0 {\n\t\twithout'
 run_case $'per run: /leadership hides the estimate' \
 	fail \
 	./internal/web \
@@ -7719,16 +7687,169 @@ run_case $'per run: the executive pack hides why a figure is open' \
 	$'TestTheExecutiveLineOfAnOpenFigureKeepsItsNote' \
 	$'want' \
 	internal/deliver/packet.go \
-	$'if f.Was != "" || f.Open {' \
-	$'if f.Was != "" {'
+	$'if f.Open {' \
+	$'if !f.HasVal {'
 run_case $'per run: the kpis tool hides why a figure is open' \
 	fail \
 	./tools/run \
-	$'TestTheKPIsToolGivesTheRangeAndBothRules' \
-	$'an open figure with no previous rule' \
+	$'TestTheKPIsToolGivesTheRange' \
+	$'an open figure reads' \
 	tools/run/tools.go \
-	$'if k.Was != "" || k.Open {' \
-	$'if k.Was != "" {'
+	$'if k.Open {' \
+	$'if !k.Open {'
+run_case $'refusals: a refusal hides the fallback amount' \
+	fail \
+	./internal/finops \
+	$'^TestTheRefusalWithNoSuccessfulRunNamesTheFallbackAmount$' \
+	$'does not say' \
+	internal/finops/runoutcomes.go \
+	$'if why == "" || o.Successful > 0 || o.Estimate == 0 {' \
+	$'if why == "" || o.Successful > 0 || o.Estimate >= 0 {'
+run_case $'refusals: a feed of estimates goes to the figure per run' \
+	fail \
+	./internal/finops \
+	$'^TestAFeedWhoseTeamsSpentOnlyAtTheFallbackRateSaysSo$' \
+	$'the KPI gives a figure' \
+	internal/finops/kpi.go \
+	$'if k.Blocked = feedOfEstimates(us); k.Blocked != "" {' \
+	$'if k.Blocked = feedOfEstimates(nil); k.Blocked != "" {'
+run_case $'refusals: a feed with no spend at all is refused too' \
+	fail \
+	./internal/finops \
+	$'^TestAFeedWhoseTeamsSpentOnlyAtTheFallbackRateSaysSo$' \
+	$'a feed with no spend behind it' \
+	internal/finops/outcomes.go \
+	$'if n == 0 || cost != 0 || estimate == 0 {' \
+	$'if n == 0 || cost != 0 {'
+run_case $'refusals: the price basis wraps' \
+	fail \
+	./internal/finops \
+	$'^TestPriceBasesRefusesATotalPastSixtyFourBits$' \
+	$'two groups of one basis' \
+	internal/finops/ai.go \
+	$'\tif sum.over {\n\t\treturn PriceBasis{}, ErrTooLarge\n\t}\n' \
+	$''
+run_case $'refusals: the packet prints a wrapped total' \
+	fail \
+	./internal/deliver \
+	$'^TestTheAISpendSectionRefusesATotalItCannotAdd$' \
+	$'the section reads' \
+	internal/deliver/packet.go \
+	$'if errors.Is(err, finops.ErrTooLarge) {' \
+	$'if errors.Is(err, nil) {'
+# Invariant 122: the cache hit rate and the outcome by model.
+run_case $'cache: a call with no counts is read as zero cached' \
+	fail \
+	./internal/finops \
+	$'^TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns$' \
+	$'' \
+	internal/finops/cache.go \
+	$'if !read.Valid || !written.Valid {' \
+	$'if !read.Valid && written.Valid {'
+run_case $'cache: the calls with no counts are not said' \
+	fail \
+	./internal/finops \
+	$'^TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns$' \
+	$'' \
+	internal/finops/cache.go \
+	$'\t\t\ts.NoData++\n' \
+	$'\t\t\ts.NoData += 0\n'
+run_case $'cache: a call with output alone is uncovered' \
+	fail \
+	./internal/finops \
+	$'^TestACallWithOutputAloneIsInNeitherSideOfTheCacheShare$' \
+	$'' \
+	internal/finops/cache.go \
+	$'if in <= 0 && read.Int64 <= 0 && written.Int64 <= 0 {' \
+	$'if in < 0 {'
+run_case $'cache: a call read wholly from the cache is dropped' \
+	fail \
+	./internal/finops \
+	$'TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns|OutputAlone|EitherShape' \
+	$'' \
+	internal/finops/cache.go \
+	$'if in <= 0 && read.Int64 <= 0 && written.Int64 <= 0 {' \
+	$'if in <= 0 {'
+run_case $'cache: cache writes left out of the input' \
+	fail \
+	./internal/finops \
+	$'^TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns$' \
+	$'' \
+	internal/finops/cache.go \
+	$'return c.Read + c.Written + c.Uncached }' \
+	$'return c.Read + c.Uncached }'
+run_case $'cache: token counts wrap' \
+	fail \
+	./internal/finops \
+	$'^TestAMonthOfTooManyTokensIsRefusedNeverWrapped$' \
+	$'' \
+	internal/finops/cache.go \
+	$'if n > math.MaxInt64-total {' \
+	$'if n > math.MaxInt64 {'
+run_case $'cache: a month with no counts reads as a figure' \
+	fail \
+	./internal/finops \
+	$'^TestAMonthWithNoCacheCountsRefusesTheCacheHitRate$' \
+	$'' \
+	internal/finops/cache.go \
+	$'\tcase s.Calls == 0:' \
+	$'\tcase s.Calls < 0:'
+run_case $'by model: a figure over too few runs' \
+	fail \
+	./internal/finops \
+	$'^TestOutcomeByModelRefusesUnderThirtyRuns$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$'const MinRunsPerModel = 30' \
+	$'const MinRunsPerModel = 29'
+run_case $'by model: a run that switched is counted under one model' \
+	fail \
+	./internal/finops \
+	$'^TestARunThatSwitchedModelsIsInNoModelsRow$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$' HAVING MIN(model)=MAX(model)' \
+	$''
+run_case $'by model: a run with no outcome is counted' \
+	fail \
+	./internal/finops \
+	$'^TestOutcomeByModelRefusesUnderThirtyRuns$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$'if !single || kind != Labelled {' \
+	$'if !single || kind != kind {'
+run_case $'by model: the estimate is in the cost' \
+	fail \
+	./internal/finops \
+	$'^TestOutcomeByModelKeepsTheFallbackEstimateApart$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$'sum.to(&t.Estimate, p.estimate)' \
+	$'sum.to(&t.Known, p.estimate)'
+run_case $'by model: every pair with too few runs is listed' \
+	fail \
+	./internal/web \
+	$'^TestTheModelTableShowsAFigureFromThirtyRunsAndEscapesTheFilesNames$' \
+	$'not listed' \
+	internal/finops/modeloutcomes.go \
+	$'if under > modelRowsUnderShown {' \
+	$'if under < 0 {'
+run_case $'by model: the page shows a figure under thirty runs' \
+	fail \
+	./internal/web \
+	$'^TestThePagesShowTheCacheHitRateOfThePublishedTrace$' \
+	$'fewer than 30' \
+	internal/web/templates/ai_runs.html \
+	$'{{if .Enough}}<td' \
+	$'{{if .Runs}}<td'
+run_case $'cache: /ai hides the coverage' \
+	fail \
+	./internal/web \
+	$'^TestThePagesShowTheCacheHitRateOfThePublishedTrace$' \
+	$'/ai does not say' \
+	internal/web/templates/ai.html \
+	$' {{.Cache.Coverage}}' \
+	$''
 run_case $'focus 1.5: the file is not told from the default export' \
 	fail \
 	./internal/connectors \
