@@ -1,0 +1,11 @@
+One synthetic trace of 38 rows, exported once in each shape by TokenFuse's own
+`focus-export`: the default form and `--spec 1.5`. Nobody's traffic: every name
+is made up, and the amounts were chosen for the edges they stand on. Copied as
+written. Do not edit either file: they are only worth something as a pair.
+
+repository: https://github.com/TAIPANBOX/tokenfuse
+commit: 7bca24e
+
+sha256 of each file:
+5358a747fbe4182c36d21bd8c82a8c2933dd81da64bf9b06f3f7b2cc152e143c  tokenfuse-focus-both-shapes-default.csv
+2c80c7a14427fd92e06891a7969aeab42f532a54d0036e3031f285826b900c3f  tokenfuse-focus-both-shapes-1.5.csv

@@ -26,7 +26,29 @@ func TestCSVCellNeutralisesByColumnKind(t *testing.T) {
 		{csvText, "a=b", "a=b"},
 		{csvText, "ml-platform", "ml-platform"},
 		{csvText, "", ""},
-		{csvText, " =1", " =1"},
+		// A blank, an invisible character or a quote before the formula is
+		// looked past: what a spreadsheet strips on import differs.
+		{csvText, " =1", "' =1"},
+		{csvText, "\u200b=1", "'\u200b=1"},
+		{csvText, "\ufeff@x", "'\ufeff@x"},
+		{csvText, `"=1`, `'"=1`},
+		{csvText, " x=1", " x=1"},
+		{csvText, "\u200b", "\u200b"},
+		// The full-width forms are read as the plain ones.
+		{csvText, "\uff1d1", "'\uff1d1"},
+		{csvText, "\nx", "'\nx"},
+		// So is a formula that begins where a spreadsheet splits a cell at
+		// something other than a comma.
+		{csvText, "a;=1", "a;'=1"},
+		{csvText, "a|-1", "a|'-1"},
+		{csvText, "a\t+1", "a\t'+1"},
+		{csvText, "a\n@x", "a\n'@x"},
+		{csvText, "a; =1", "a;' =1"},
+		{csvText, "a;b|c", "a;b|c"},
+		{csvText, "a\xff;b", "a\xff;b"},
+		// Every character of a unit's own name stays.
+		{csvText, "команда;платформа", "команда;платформа"},
+		{csvNumber, "1;=1", "1;'=1"},
 		// A number column keeps a plain number, the negative ones included.
 		{csvNumber, "-1234.56", "-1234.56"},
 		{csvNumber, "-0.01", "-0.01"},

@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-2112-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2133-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -354,6 +354,17 @@ and `/ai` says how many there were and what they cost. The same version adds
 `x_step` and an estimate of the tokens tool results took. The console stores
 them, with the cache and reasoning counts, as the gateway wrote them: an empty
 cell is unknown and never zero, and the estimate is added to no figure.
+
+### Either shape of the gateway's export
+
+`tokenfuse focus-export` and `tokenfuse focus-export --spec 1.5` (TokenFuse
+1.38 and later) say the same of a trace, and so does this console after reading
+either: the same calls, tokens and amounts, to the micro-dollar, on every page.
+Put one of them in the folder, or both: a call in both is counted once. In the
+1.5 file the cost is `EffectiveCost`, what the gateway charged its own ledger,
+and `BilledCost` is 0, because the gateway invoices nobody. A 1.5 file whose
+shape the console does not know, one from TokenFuse 1.31 to 1.37 among them, is
+refused whole, and the connector's page gives the row and the reason.
 
 ### Reading the gateway's export without a click
 
@@ -882,9 +893,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 2112 tests, 33 packages
+go test ./...                        # 2133 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 835 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 883 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```

@@ -274,7 +274,11 @@ var Catalogue = []Connector{
 			"attribute AI spend to an agent rather than only a team. From TokenFuse 1.7.0 a call " +
 			"refused for identity is filed under the credential that sent it (key: and the key's " +
 			"name), never under the agent it claimed, and every row names its credential and, " +
-			"when blocked, why. USD only in this step.",
+			"when blocked, why. From TokenFuse 1.38 its FOCUS 1.5 file (focus-export --spec 1.5) is " +
+			"read as well and gives the same figures: the cost there is EffectiveCost, because " +
+			"BilledCost is 0 in that shape. A call exported in both shapes is counted once. That " +
+			"cost describes calls a provider also bills, so do not add it to the provider's own " +
+			"file. USD only in this step.",
 		Doc: "https://focus.finops.org/",
 		Inputs: []Input{{Name: "path", Label: "Folder tokenfuse focus-export wrote to",
 			Hint: "the local path on the machine this console runs on; the main gateway's export"},
