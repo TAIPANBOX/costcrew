@@ -83,6 +83,7 @@ type row struct {
 	cost                     string // the exact sum of the calls' cost, six decimals
 	tokensIn, tokensOut      int64
 	calls, blocked, estimate int64
+	charges                  int64 // charges with no call of their own, a guardrail's
 	accountID, accountName   string
 }
 
@@ -128,7 +129,12 @@ var columns = []column{
 	{id: "ChargeClass", level: mandatory, nullable: true, kind: enum, allowed: []string{"Correction"},
 		fill: func(*row) string { return "" }},
 	{id: "ChargeDescription", level: mandatory, nullable: true, kind: text,
-		fill: func(r *row) string { return "Calls to " + r.model + " through the TokenFuse gateway" }},
+		fill: func(r *row) string {
+			if r.calls == 0 {
+				return "Charges beside calls to " + r.model + " through the TokenFuse gateway"
+			}
+			return "Calls to " + r.model + " through the TokenFuse gateway"
+		}},
 	{id: "ChargeFrequency", level: recommended, kind: enum, allowed: []string{"One-Time", "Recurring", "Usage-Based"},
 		fill: func(*row) string { return "Usage-Based" }},
 	{id: "ChargePeriodEnd", level: mandatory, kind: instant, fill: func(r *row) string { return r.nextDay }},
@@ -138,9 +144,21 @@ var columns = []column{
 	// settled at its fallback price (x_cost_basis "estimated") has no token
 	// count, so a row of only such calls would carry a zero, and a row
 	// exists only when at least one call went through, so the count of calls
-	// is positive on every row.
-	{id: "ConsumedQuantity", level: conditional, kind: positive, fill: func(r *row) string { return fmt.Sprint(r.calls) }},
-	{id: "ConsumedUnit", level: conditional, kind: text, fill: func(*row) string { return "Requests" }},
+	// is positive on every row, but one: a group whose only money is a charge
+	// with no call of its own (a guardrail's; CostCrew invariant 119) has a row
+	// too, since its money is the month's, and counts charges instead.
+	{id: "ConsumedQuantity", level: conditional, kind: positive, fill: func(r *row) string {
+		if r.calls == 0 {
+			return fmt.Sprint(r.charges)
+		}
+		return fmt.Sprint(r.calls)
+	}},
+	{id: "ConsumedUnit", level: conditional, kind: text, fill: func(r *row) string {
+		if r.calls == 0 {
+			return "Charges"
+		}
+		return "Requests"
+	}},
 	// "If negotiated discounts are not applicable, the Contracted Cost
 	// defaults to the List Cost." The gateway prices at one price book and
 	// knows of no discount, so list, contracted and effective are the

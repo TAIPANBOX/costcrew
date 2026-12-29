@@ -84,12 +84,12 @@ health path passed.
 ## Gates
 
 ```sh
-go test ./...                        # 2038 tests, 33 packages
-./scripts/gates-have-teeth.sh        # 738 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
+go test ./...                        # 2060 tests, 33 packages
+./scripts/gates-have-teeth.sh        # 771 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
 ./scripts/teeth-shards-cover-every-case.sh  # the shards partition the cases: none missing, none twice; with no N, also what ci.yml runs and the plan
 ./scripts/teeth-plan.sh 8 [LOG...]  # remake scripts/teeth-shard-plan.tsv from the seconds in green teeth logs (CI logs work)
 ./scripts/ci-required-checks-wait-for-every-job.sh  # gate and teeth wait for every job, and are red when one is not green
-./scripts/features-are-bound.sh      # 746 scenarios, both directions
+./scripts/features-are-bound.sh      # 760 scenarios, both directions
 ./scripts/roles-are-bound.sh         # internal/crew/roles.yaml against the code and the roster, both ways
 ./parity/gate-has-teeth.sh parity/captures/golden
 gofmt -l . && go vet ./...
@@ -183,6 +183,7 @@ What nothing holds yet is listed in `docs/invariants/without-a-gate.md`.
 - 106 Two doors are two traces: a call_key match across the main folder and the OpenAI-wire folder is two calls, not one re-export, so `supersede` removes a row only when it was read through the same door as the file being imported.
 - 115 The Bedrock door is a third gateway door, and the gateway's journal is set beside the AWS bill per agent, door, model and region, with the gap and the bill's lag; the gap is never absorbed.
 - 116 An AI-desk anomaly's triage carries the gateway's own signals, so a runaway agent, a change of price, a misconfiguration and a key used from a new source can be told apart; they decide nothing, and wherever names may not go they are counts.
+- 119 What an export did not carry stays unknown, never a zero; an estimate never joins billed tokens; and a charge with no call of its own is money, not a call.
 
 ### Live model calls, the ceiling and what a run cost
 

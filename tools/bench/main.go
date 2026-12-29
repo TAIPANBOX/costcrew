@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/TAIPANBOX/costcrew/internal/anomaly"
+	"github.com/TAIPANBOX/costcrew/internal/connectors"
 	"github.com/TAIPANBOX/costcrew/internal/crew"
 	"github.com/TAIPANBOX/costcrew/internal/deliver"
 	"github.com/TAIPANBOX/costcrew/internal/detect"
@@ -242,6 +243,11 @@ func ensureSeeded(db *sql.DB) (fresh bool, err error) {
 	}
 	if _, err := db.Exec(crew.Schema); err != nil {
 		return fresh, fmt.Errorf("ensuring the board's schema exists: %w", err)
+	}
+	// And the AI desk's, for the reason tools/run ensures it: a store an older
+	// release left lacks columns the packet reads (invariant 119).
+	if err := connectors.EnsureFocusSchema(db); err != nil {
+		return fresh, fmt.Errorf("ensuring the FOCUS reader's schema: %w", err)
 	}
 
 	// The DATA -- 39 fixture analysts, a detection pass over the estate --

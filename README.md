@@ -347,6 +347,13 @@ and let through, by kind, agent and run, never the values. An export from an
 older gateway reads as before, and the page says the price basis and the
 findings are not reported by that version.
 
+**A guardrail's charge is spend and not a call.** From the TokenFuse version
+that adds `x_cost_only`, the charge is in every total and in no count of calls,
+and `/ai` says how many there were and what they cost. The same version adds
+`x_step` and an estimate of the tokens tool results took. The console stores
+them, with the cache and reasoning counts, as the gateway wrote them: an empty
+cell is unknown and never zero, and the estimate is added to no figure.
+
 ### Reading the gateway's export without a click
 
 **A launcher points the console at the gateway's export folders, and the AI

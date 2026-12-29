@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TAIPANBOX/costcrew/internal/connectors"
 	"github.com/TAIPANBOX/costcrew/internal/money"
 	"github.com/TAIPANBOX/costcrew/internal/plainname"
 )
@@ -84,7 +85,7 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 		return c, fmt.Errorf("%d call%s carry an instant SQLite cannot place on a UTC day, so the month they "+
 			"belong to is unknown", undated, plural(undated))
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM ai_calls WHERE date(ts) < ?1 OR date(ts) >= ?2`,
+	if err := db.QueryRow(`SELECT `+connectors.CallsSQL+` FROM ai_calls WHERE date(ts) < ?1 OR date(ts) >= ?2`,
 		from, to).Scan(&c.outside); err != nil {
 		return c, err
 	}
@@ -94,9 +95,10 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 			SUM(CASE WHEN blocked=0 THEN billed_microusd ELSE 0 END),
 			SUM(CASE WHEN blocked=0 THEN tokens_in ELSE 0 END),
 			SUM(CASE WHEN blocked=0 THEN tokens_out ELSE 0 END),
-			SUM(CASE WHEN blocked=0 THEN 1 ELSE 0 END),
+			SUM(blocked=0 AND `+connectors.CallSQL+`),
 			SUM(CASE WHEN blocked=0 THEN 0 ELSE 1 END),
-			SUM(CASE WHEN blocked=0 AND basis='estimated' THEN 1 ELSE 0 END)
+			SUM(blocked=0 AND basis='estimated' AND `+connectors.CallSQL+`),
+			SUM(blocked=0 AND NOT `+connectors.CallSQL+`)
 		FROM ai_calls WHERE date(ts) >= ?1 AND date(ts) < ?2
 		GROUP BY 1, 2, 3, 4, 5, 6
 		ORDER BY 1, 2, 3, 4, 5, 6`, from, to)
@@ -111,7 +113,7 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 		var r row
 		var micros int64
 		if err := rows.Scan(&r.day, &r.unit, &r.agent, &r.model, &r.key, &r.provider, &micros,
-			&r.tokensIn, &r.tokensOut, &r.calls, &r.blocked, &r.estimate); err != nil {
+			&r.tokensIn, &r.tokensOut, &r.calls, &r.blocked, &r.estimate, &r.charges); err != nil {
 			return c, err
 		}
 		c.calls += r.calls
@@ -120,7 +122,7 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 			c.firstDay = r.day
 		}
 		c.lastDay = r.day
-		if r.calls == 0 {
+		if r.calls == 0 && r.charges == 0 {
 			// Every call in the group was blocked: it cost nothing and
 			// consumed nothing, and FOCUS 1.1 requires a positive consumed
 			// quantity on a Usage row, so it has no row of its own. The

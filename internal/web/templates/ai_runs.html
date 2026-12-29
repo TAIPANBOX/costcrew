@@ -28,7 +28,7 @@
     {{range .Runs}}
       <tr>
         <td>{{if .RunID}}<code>{{.RunID}}</code>{{else}}<span class="note">no run id on the row</span>{{end}}<span class="sub">{{.First}} to {{.Last}}</span></td>
-        <td class="num">{{.Cost}}{{if .FallbackCalls}}<span class="sub">+ {{.FallbackCost}} fallback-priced, not in spend</span>{{end}}</td>
+        <td class="num">{{.Cost}}{{if or .FallbackCalls .FallbackCost}}<span class="sub">+ {{.FallbackCost}} fallback-priced, not in spend</span>{{end}}</td>
         <td class="num">{{.Calls}}{{if .BlockedCalls}}<span class="sub">{{.BlockedCalls}} blocked: {{.BlockedText}}</span>{{end}}</td>
         <td>{{if .Switched}}<span class="chip triaged">model switch</span> {{end}}{{range $i, $m := .Models}}{{if $i}} then {{end}}<code>{{$m.Model}}</code> {{$m.Share}}<span class="sub">{{$m.Calls}} {{plural $m.Calls "call" "calls"}}, {{$m.Cost}}{{if $m.FallbackCost}}, + {{$m.FallbackCost}} fallback-priced{{end}}</span>{{end}}{{if .Switched}}<span class="sub">last call on <code>{{.LastModel}}</code></span>{{end}}</td>
         <td>{{if .Killed}}<span class="chip open">killed</span>{{else if .LastBlocked}}<span class="chip open">stopped</span><span class="sub">{{.State}}</span>{{else}}{{.State}}{{end}}{{if .PIICalls}}<span class="sub"><span class="chip triaged">PII let through</span> {{.PIICalls}} {{plural .PIICalls "call" "calls"}}: {{range $i, $k := .PII}}{{if $i}}, {{end}}{{$k.Found}} {{$k.Kind}}{{end}}</span>{{end}}{{if .WarnedCalls}}<span class="sub"><span class="chip triaged">identity warn</span> {{.WarnedCalls}} {{plural .WarnedCalls "call" "calls"}} ({{.WarnedCost}}) forwarded although the identity check failed</span>{{end}}</td>

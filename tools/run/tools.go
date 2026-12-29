@@ -105,7 +105,8 @@ var catalogue = []toolDef{
 		// charges_query's own broader right and stays exactly what it was.
 		Name: "ai_calls_query", Right: "figures-read",
 		Description: "Run a read-only SELECT over the ai_calls table only. One " +
-			"statement, at most 200 rows, no writes, no comments, no other table.",
+			"statement, at most 200 rows, no writes, no comments, no other table. " +
+			"cost_only=1 is a charge, not a call; NULL is unknown, not 0; never add _est to tokens.",
 		Schema: objSchema([]string{"sql"}, map[string]any{
 			"sql": strProp("a single SELECT statement naming only ai_calls"),
 		}),

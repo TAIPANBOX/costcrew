@@ -131,7 +131,7 @@ func SignalsFor(db *sql.DB, an anomaly.Anomaly) (SpendSignals, bool, error) {
 	q, err := db.Query(`SELECT day = ?, agent, model, key_id IS NOT NULL, COALESCE(key_id,''),
 			COALESCE(door,'`+connectors.DoorMain+`'), blocked,
 			CASE WHEN `+connectors.FallbackPricedSQL+` THEN 1 ELSE 0 END,
-			COUNT(*), SUM(COALESCE(identity_reason,'') <> ''), SUM(tokens_in), SUM(tokens_out),
+			`+connectors.CallsSQL+`, SUM(COALESCE(identity_reason,'') <> '' AND `+connectors.CallSQL+`), SUM(tokens_in), SUM(tokens_out),
 			SUM(billed_microusd), MIN(day)
 		FROM ai_calls WHERE day BETWEEN ? AND ? AND COALESCE(team,'')=?
 		AND trim(COALESCE(provider,''))||' API'=?

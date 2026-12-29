@@ -68,8 +68,8 @@ type RunRow struct {
 	Calls  int
 	Tokens int64
 	Cost   money.Micros
-	// First and Last are the run's first and last call, as the gateway
-	// settled them.
+	// First and Last are the run's first and last row, as the gateway settled
+	// them: a call, or a charge that followed one.
 	First, Last string
 	// Models in the order the run first called each.
 	Models []RunModel
@@ -113,9 +113,13 @@ func (r RunRow) CrossedDoors() bool { return len(r.Doors) > 1 }
 func (r RunRow) Switched() bool { return len(r.Models) > 1 }
 
 // State is how the run ended as the export shows it: killed, stopped by the
-// gateway on its last call, refused some calls and went on, or ran.
+// gateway on its last call, refused some calls and went on, or ran. A run with
+// no call this month has only a charge that followed one (invariant 119), and
+// says so.
 func (r RunRow) State() string {
 	switch {
+	case r.Calls == 0:
+		return "no call this month, only a charge"
 	case r.Killed:
 		return "killed"
 	case r.LastBlocked:
@@ -151,7 +155,8 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 			CASE WHEN `+connectors.IdentityWarnedSQL+` THEN 1 ELSE 0 END,
 			COALESCE(door,'`+connectors.DoorMain+`'),
 			CASE WHEN `+connectors.FallbackPricedSQL+` THEN 1 ELSE 0 END,
-			CASE WHEN `+connectors.PIILetThroughSQL+` THEN pii_findings ELSE '' END
+			CASE WHEN `+connectors.PIILetThroughSQL+` THEN pii_findings ELSE '' END,
+			`+connectors.CallSQL+`
 		FROM ai_calls WHERE day LIKE ?
 		ORDER BY 1, ts, rowid`, month+"%")
 	if err != nil {
@@ -173,9 +178,9 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 	for rows.Next() {
 		var run, ts, agent, team, model, reason, door, pii string
 		var tokens, micros int64
-		var blocked, known, warned, fallback bool
+		var blocked, known, warned, fallback, isCall bool
 		if err := rows.Scan(&run, &ts, &agent, &team, &model, &tokens, &micros,
-			&blocked, &known, &reason, &warned, &door, &fallback, &pii); err != nil {
+			&blocked, &known, &reason, &warned, &door, &fallback, &pii, &isCall); err != nil {
 			return nil, err
 		}
 		// A call priced off the gateway's book is the gateway's estimate: it
@@ -192,8 +197,15 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 			byRun[run] = a
 			order = append(order, run)
 		}
+		// A charge with no call of its own (a guardrail's) is the run's money
+		// and nothing else of it: it repeats its call's findings, and it is
+		// neither a call nor the run's last word (invariant 119).
+		call := 0
+		if isCall {
+			call = 1
+		}
 		r := &a.row
-		r.Calls++
+		r.Calls += call
 		r.Tokens += tokens
 		r.Cost += spend
 		a.agents[agent] = true
@@ -206,19 +218,23 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 			a.models[model] = i
 			r.Models = append(r.Models, RunModel{Model: model, First: ts})
 		}
-		r.Models[i].Calls++
+		r.Models[i].Calls += call
 		r.Models[i].Cost += spend
 		if fallback {
-			r.FallbackCalls++
+			r.FallbackCalls += call
 			r.FallbackCost += money.Micros(micros)
 			r.Models[i].FallbackCost += money.Micros(micros)
 		}
 		// Rows arrive in time order within a run, so the last one read is the
 		// run's last call; a tie on the instant keeps the file's own order.
-		r.Last, r.LastModel = ts, model
-		r.LastBlocked = blocked
+		r.Last = ts
 		rc := ReasonCount{Reason: reason, Known: known}
-		r.LastReason = rc.Label()
+		if r.Calls == 0 {
+			r.LastModel = model // until a call names its own
+		}
+		if isCall {
+			r.LastModel, r.LastBlocked, r.LastReason = model, blocked, rc.Label()
+		}
 		if blocked {
 			r.BlockedCalls++
 			a.reasons[rc]++
@@ -227,10 +243,10 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 			}
 		}
 		if warned {
-			r.WarnedCalls++
+			r.WarnedCalls += call
 			r.WarnedCost += money.Micros(micros)
 		}
-		if pii != "" {
+		if pii != "" && isCall {
 			r.PIICalls++
 			addPII(a.pii, pii)
 		}
@@ -239,7 +255,7 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 			d = &DoorSpend{Door: door}
 			a.doors[door] = d
 		}
-		d.Calls++
+		d.Calls += call
 		d.Cost += spend
 	}
 	if err := rows.Err(); err != nil {
@@ -361,7 +377,7 @@ func sortDoors(ds []DoorSpend) {
 // the export does not say which door a call came through, and only one folder
 // supplied it.
 func AIDoors(db *sql.DB, month string) ([]DoorSpend, error) {
-	rows, err := db.Query(`SELECT COALESCE(door,'`+connectors.DoorMain+`'), COUNT(*),
+	rows, err := db.Query(`SELECT COALESCE(door,'`+connectors.DoorMain+`'), `+connectors.CallsSQL+`,
 			`+spendMicrosSQL+`
 		FROM ai_calls WHERE day LIKE ? GROUP BY 1`, month+"%")
 	if err != nil {

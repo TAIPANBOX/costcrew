@@ -1018,10 +1018,18 @@ func aiSpendSection(db *sql.DB) string {
 	// gateway's estimate, not a bill; the total above leaves it out, and the
 	// analyst is told how much was left out, desk-wide, so it never reads the
 	// gap as a saving or the estimate as spend.
-	if basis.FallbackCalls > 0 {
+	if basis.FallbackCalls > 0 || basis.FallbackCost > 0 {
 		fmt.Fprintf(&b, "priced at the gateway's fallback rate (its price book had no price for the "+
 			"model): %d calls, %s, an estimate and not a bill, left out of the total above\n",
 			basis.FallbackCalls, basis.FallbackCost)
+	}
+
+	// Invariant 119: a guardrail's charge is money in the total above and no
+	// call in the count beside it, so an analyst dividing one by the other is
+	// told what else the total holds.
+	if basis.Charges > 0 {
+		fmt.Fprintf(&b, "charges with no call of their own (a guardrail's): %d, %s, spend inside the total "+
+			"above and not calls\n", basis.Charges, basis.ChargesCost)
 	}
 
 	// Invariant 103: personal data the gateway's scanner found and let through,
@@ -1053,7 +1061,7 @@ func aiSpendSection(db *sql.DB) string {
 			note += fmt.Sprintf(" [%d forwarded under identity warn, %s: the agent id is claimed, not proved]",
 				r.WarnedCalls, r.WarnedCost)
 		}
-		if r.FallbackCalls > 0 {
+		if r.FallbackCalls > 0 || r.FallbackCost > 0 {
 			note += fmt.Sprintf(" [+%s fallback-priced over %d calls, an estimate left out of the cost]",
 				r.FallbackCost, r.FallbackCalls)
 		}
@@ -1071,7 +1079,7 @@ func aiSpendSection(db *sql.DB) string {
 			break
 		}
 		note := ""
-		if r.FallbackCalls > 0 {
+		if r.FallbackCalls > 0 || r.FallbackCost > 0 {
 			note = fmt.Sprintf(" [+%s fallback-priced, an estimate left out of the cost]", r.FallbackCost)
 		}
 		fmt.Fprintf(&b, "  %-24s %8s  %d calls, %d blocked%s\n", r.Model, r.Cost, r.Calls, r.BlockedCalls, note)
@@ -1110,7 +1118,7 @@ func unitEconomicsSection(db *sql.DB) string {
 	var withOutcome []string
 	var noOutcome []string
 	for _, r := range byAgent {
-		if r.Calls-r.BlockedCalls == 0 {
+		if !r.Spent() {
 			continue // nothing spent; not a gap, nothing to divide either
 		}
 		if n := counts[r.Agent]; n > 0 {

@@ -163,6 +163,34 @@ func EnsureFocusSchema(db *sql.DB) error {
 			return fmt.Errorf("adding ai_calls.%s: %w", c, err)
 		}
 	}
+	// Invariant 119. The step, the cache and reasoning counts and TokenFuse
+	// 1.38.0's six columns, each NULL when the export did not carry it or left
+	// the cell empty: unknown, never zero. The two words keep the older
+	// columns' rule instead, "" for a header that has the column and a cell
+	// that is empty. The *_est counts are the gateway's estimate from
+	// characters and are never added to tokens_in. The five *_microusd are a
+	// call's money by token kind, which only the gateway's --spec 1.5 file
+	// carries and nothing reads yet; they are added here so the table is
+	// altered once. They mirror the counts: cache_write_microusd is every
+	// cache write, as cache_write_tokens is, and cache_write_1h_microusd is
+	// the one-hour part of it. So a call's money is in + cache_read +
+	// cache_write + out, and the hour is never a fifth term.
+	for _, c := range []string{"step INTEGER", "cache_read_tokens INTEGER", "cache_write_tokens INTEGER",
+		"cache_write_1h_tokens INTEGER", "reasoning_tokens INTEGER", "reasoning_basis TEXT",
+		"cost_only INTEGER", "price_mode TEXT", "tool_result_tokens_est INTEGER",
+		"tool_result_new_tokens_est INTEGER", "tool_result_count INTEGER", "in_microusd INTEGER",
+		"cache_read_microusd INTEGER", "cache_write_microusd INTEGER",
+		"cache_write_1h_microusd INTEGER", "out_microusd INTEGER"} {
+		if _, err := db.Exec(`ALTER TABLE ai_calls ADD COLUMN ` + c); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding ai_calls.%s: %w", c, err)
+		}
+	}
+	// Here and not in focusSchema: on a store from before this step the
+	// columns it is over exist only from the line above.
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS ai_calls_run ON ai_calls(run_id, step)`); err != nil {
+		return fmt.Errorf("indexing ai_calls by run and step: %w", err)
+	}
 	// call_key is one call's identity across two exports of the same trace,
 	// computed by SQLite from the row itself so there is one formula, never a
 	// Go copy and a SQL copy that can drift (see callKeySQL).
@@ -243,7 +271,8 @@ type TokenFuseLoad struct {
 	Sentence  string
 	FilesRead int
 	// Calls is the rows ai_calls holds for the files read, a call that sat in
-	// two exports counted once (invariant 89).
+	// two exports counted once (invariant 89), and a charge with no call of
+	// its own (invariant 119) a row like any other.
 	Calls int
 	// RefusedRows is every row refused, counted whole; FilesNotRead every
 	// file refused whole and every entry passed over as a link or not a
@@ -384,8 +413,10 @@ func readTokenFuseFocus(db *sql.DB, cfg map[string]string, opt ImportOptions) (*
 			(file_sha256, row_no, ts, day, team, agent, run_id, parent_run_id,
 			 provider, model, tokens_in, tokens_out, billed_microusd, blocked, basis,
 			 outcome, tool_calls, invoice_id, key_id, block_reason, identity_reason, door, price_basis,
-			 pii_findings)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 pii_findings, step, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
+			 reasoning_tokens, reasoning_basis, cost_only, price_mode, tool_result_tokens_est,
+			 tool_result_new_tokens_est, tool_result_count)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(file_sha256, row_no) DO UPDATE SET
 			  ts=excluded.ts, day=excluded.day, team=excluded.team, agent=excluded.agent,
 			  run_id=excluded.run_id, parent_run_id=excluded.parent_run_id,
@@ -395,7 +426,15 @@ func readTokenFuseFocus(db *sql.DB, cfg map[string]string, opt ImportOptions) (*
 			  outcome=excluded.outcome, tool_calls=excluded.tool_calls, invoice_id=excluded.invoice_id,
 			  key_id=excluded.key_id, block_reason=excluded.block_reason,
 			  identity_reason=excluded.identity_reason, door=excluded.door,
-			  price_basis=excluded.price_basis, pii_findings=excluded.pii_findings`)
+			  price_basis=excluded.price_basis, pii_findings=excluded.pii_findings,
+			  step=excluded.step, cache_read_tokens=excluded.cache_read_tokens,
+			  cache_write_tokens=excluded.cache_write_tokens,
+			  cache_write_1h_tokens=excluded.cache_write_1h_tokens,
+			  reasoning_tokens=excluded.reasoning_tokens, reasoning_basis=excluded.reasoning_basis,
+			  cost_only=excluded.cost_only, price_mode=excluded.price_mode,
+			  tool_result_tokens_est=excluded.tool_result_tokens_est,
+			  tool_result_new_tokens_est=excluded.tool_result_new_tokens_est,
+			  tool_result_count=excluded.tool_result_count`)
 		if err != nil {
 			return nil, err
 		}
@@ -479,6 +518,18 @@ func readTokenFuseFocus(db *sql.DB, cfg map[string]string, opt ImportOptions) (*
 	}
 	sum.Superseded = len(supersededCalls)
 	if sum.Superseded > 0 {
+		// A charge that sat in two exports is kept once like a call, and the
+		// sentence counts calls. Asked of the copies kept: the older copy may
+		// come from an export that could not say it was a charge.
+		charges, err := chargeKeys(tx, processed)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range charges {
+			if supersededCalls[k] {
+				sum.Superseded--
+			}
+		}
 		// The per-file figures above count every file as read; once a call
 		// sat in two of them, the store keeps it once, and the sentence says
 		// what the store now holds for these files rather than adding the
@@ -751,6 +802,17 @@ func processFocusFile(path, door string, ins, cins *sql.Stmt) (*focusSummary, er
 	if _, ok := col["x_pii_findings"]; ok {
 		sum.generation++
 	}
+	if _, ok := col["x_reasoning_basis"]; ok {
+		sum.generation++
+	}
+	// The newest step is counted on x_step because the gateway fills it on
+	// every row, a refused call's 0 included, and a row without it is refused
+	// (parseFocusRow). Any other column of that export can be empty, an empty
+	// count is stored as NULL, and a row counted on it would read as older
+	// than the file it came from.
+	if _, ok := col["x_step"]; ok {
+		sum.generation++
+	}
 
 	rowNo := 0
 	for {
@@ -827,7 +889,10 @@ func processFocusFile(path, door string, ins, cins *sql.Stmt) (*focusSummary, er
 			nullIfEmpty(row.RunID), nullIfEmpty(row.ParentRunID), nullIfEmpty(row.Provider),
 			row.Model, row.TokensIn, row.TokensOut, int64(row.BilledMicros), blockedInt,
 			row.Basis, nullIfEmpty(row.Outcome), toolCalls, nullIfEmpty(row.InvoiceID),
-			row.KeyID, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings); err != nil {
+			row.KeyID, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings,
+			row.Step, row.CacheRead, row.CacheWrite, row.CacheWrite1h,
+			row.Reasoning, row.ReasoningBasis, row.CostOnly, row.PriceMode,
+			row.ToolResultEst, row.ToolResultNewEst, row.ToolResultCount); err != nil {
 			return nil, fmt.Errorf("row %d: writing to ai_calls: %w", rowNo, err)
 		}
 	}
@@ -905,7 +970,36 @@ type focusRow struct {
 	// let nothing through, else kinds and counts, "pii_card=1,pii_email=2",
 	// checked by checkPIIFindings and never a value.
 	PIIFindings *string
+
+	// Invariant 119. A nil count is one the export did not carry, or carried
+	// empty: unknown, never zero. ReasoningBasis and PriceMode are held the way
+	// KeyID is, nil only when the header has no such column.
+	Step                                           *int64
+	CacheRead, CacheWrite, CacheWrite1h, Reasoning *int64
+	ReasoningBasis                                 *string
+	// CostOnly is x_cost_only, 1 on a row that is a second charge for a call
+	// another row already counts (a guardrail's) and 0 on a call.
+	CostOnly  *int64
+	PriceMode *string
+	// The gateway's estimate, from characters, of the tool results inside the
+	// input: a part of what the billed counts already hold, never tokens beside
+	// them.
+	ToolResultEst, ToolResultNewEst, ToolResultCount *int64
 }
+
+// IsCall is false for a row that is a charge with no call of its own. An
+// export that does not say is read as it always was, a call.
+func (r focusRow) IsCall() bool { return r.CostOnly == nil || *r.CostOnly == 0 }
+
+// CallSQL is IsCall as a condition on an ai_calls row, 1 or 0 and never NULL,
+// so SUM of it counts calls. Every figure that is a number of calls counts
+// with it; every figure that is money takes the row whichever it is
+// (invariant 119).
+const CallSQL = `(COALESCE(cost_only,0) = 0)`
+
+// CallsSQL is how many calls a group holds: COUNT(*) less the charges that
+// have no call of their own.
+const CallsSQL = `COALESCE(SUM(` + CallSQL + `),0)`
 
 // FallbackPriced is true when the gateway settled this call at a price other
 // than its book's: its amount is the gateway's estimate, not a bill.
@@ -974,6 +1068,10 @@ const (
 	// xPIIFindingsMaxBytes bounds x_pii_findings, a short list of kinds and
 	// counts.
 	xPIIFindingsMaxBytes = 256
+	// xReasoningBasisMaxBytes and xPriceModeMaxBytes bound two more one-word
+	// columns: "reported" or "estimated", and "standard+resident" and its like.
+	xReasoningBasisMaxBytes = 32
+	xPriceModeMaxBytes      = 32
 )
 
 // checkPIIFindings holds x_pii_findings to the shape TokenFuse writes: kinds
@@ -1038,6 +1136,74 @@ func optionalPlain(rec []string, col map[string]int, name string, max int) (*str
 		}
 	}
 	return &v, nil
+}
+
+// optionalCount reads an optional count: nil when the header lacks the column
+// or the cell is empty, because the gateway writes an empty cell for what it
+// did not measure and a 0 for a measured none.
+func optionalCount(rec []string, col map[string]int, name string) (*int64, error) {
+	v := strings.TrimSpace(focusField(rec, col, name))
+	if v == "" {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return nil, fmt.Errorf("%s %q is not a whole number from 0", name, v)
+	}
+	return &n, nil
+}
+
+// readStepColumns reads the counts and words of invariant 119 into row.
+func readStepColumns(row *focusRow, rec []string, col map[string]int) error {
+	for _, c := range []struct {
+		name string
+		to   **int64
+	}{
+		{"x_step", &row.Step},
+		{"x_cache_read_tokens", &row.CacheRead},
+		{"x_cache_write_tokens", &row.CacheWrite},
+		{"x_cache_write_1h_tokens", &row.CacheWrite1h},
+		{"x_reasoning_tokens", &row.Reasoning},
+		{"x_tool_result_tokens_est", &row.ToolResultEst},
+		{"x_tool_result_new_tokens_est", &row.ToolResultNewEst},
+		{"x_tool_result_count", &row.ToolResultCount},
+	} {
+		n, err := optionalCount(rec, col, c.name)
+		if err != nil {
+			return err
+		}
+		*c.to = n
+	}
+	// The gateway writes a step on every row, so an empty one is a file that
+	// is not its export; kept, the row would read as an older export's
+	// (exportGenerationSQL) and an older copy could take its place.
+	if _, ok := col["x_step"]; ok && row.Step == nil {
+		return errors.New("x_step is empty")
+	}
+	var err error
+	if row.ReasoningBasis, err = optionalPlain(rec, col, "x_reasoning_basis", xReasoningBasisMaxBytes); err != nil {
+		return err
+	}
+	if row.PriceMode, err = optionalPlain(rec, col, "x_price_mode", xPriceModeMaxBytes); err != nil {
+		return err
+	}
+	if _, ok := col["x_cost_only"]; ok {
+		// Strict, unlike x_blocked: a word read as false would count a charge
+		// as a call and say nothing.
+		var n int64
+		switch v := strings.TrimSpace(focusField(rec, col, "x_cost_only")); {
+		case strings.EqualFold(v, "true"):
+			n = 1
+		case strings.EqualFold(v, "false"):
+		default:
+			return fmt.Errorf("x_cost_only %q is neither true nor false", v)
+		}
+		row.CostOnly = &n
+	}
+	if row.Blocked && !row.IsCall() {
+		return errors.New("x_cost_only and x_blocked are both true: a refused call spent nothing, so it has no charge")
+	}
+	return nil
 }
 
 // parseFocusRow validates and converts one already-aligned record (same
@@ -1140,7 +1306,7 @@ func parseFocusRow(rec []string, col map[string]int) (focusRow, error) {
 		return focusRow{}, errors.New(reason)
 	}
 
-	return focusRow{
+	row := focusRow{
 		TS: tsStr, Day: day,
 		Team:        unit,
 		Agent:       agent,
@@ -1158,7 +1324,11 @@ func parseFocusRow(rec []string, col map[string]int) (focusRow, error) {
 		IdentityReason: identityReason,
 		PriceBasis:     priceBasis,
 		PIIFindings:    piiFindings,
-	}, nil
+	}
+	if err := readStepColumns(&row, rec, col); err != nil {
+		return focusRow{}, err
+	}
+	return row, nil
 }
 
 // ------------------------------------------------------------ commitments
@@ -1334,6 +1504,12 @@ type focusSummary struct {
 	// amount, which no spend figure includes (invariant 103).
 	Fallback       int
 	FallbackMicros money.Micros
+	// Charges counts the rows that are a charge with no call of their own
+	// (focusRow.IsCall) and are spend, and ChargesMicros what they cost: one
+	// priced at the fallback rate is an estimate and is in FallbackMicros. All
+	// are in RowsAccepted and TotalMicros, and in no count of calls above.
+	Charges       int
+	ChargesMicros money.Micros
 	// Doors counts accepted rows by the door they were read through, and
 	// twoDoors says the OpenAI-wire door's folder was configured, which is when
 	// the sentence names them (invariant 102).
@@ -1369,12 +1545,20 @@ func (s *focusSummary) accept(row focusRow) {
 	if s.LastTS == "" || row.TS > s.LastTS {
 		s.LastTS = row.TS
 	}
+	call := 1
+	if !row.IsCall() {
+		call = 0
+		if !row.FallbackPriced() {
+			s.Charges++
+			s.ChargesMicros += row.BilledMicros
+		}
+	}
 	if row.Warned() {
-		s.Warned++
+		s.Warned += call
 		s.WarnedMicros += row.BilledMicros
 	}
 	if row.FallbackPriced() {
-		s.Fallback++
+		s.Fallback += call
 		s.FallbackMicros += row.BilledMicros
 	}
 }
@@ -1426,6 +1610,8 @@ func (s *focusSummary) merge(o *focusSummary) {
 	s.WarnedMicros += o.WarnedMicros
 	s.Fallback += o.Fallback
 	s.FallbackMicros += o.FallbackMicros
+	s.Charges += o.Charges
+	s.ChargesMicros += o.ChargesMicros
 	for d, n := range o.Doors {
 		s.Doors[d] += n
 	}
@@ -1448,21 +1634,25 @@ func (s *focusSummary) recount(tx *sql.Tx, shas []string) error {
 	for i, h := range shas {
 		args[i] = h
 	}
-	var rows, agents, warned, fallback int
-	var micros, warnedMicros, fallbackMicros int64
+	var rows, agents, warned, fallback, charges int
+	var micros, warnedMicros, fallbackMicros, chargesMicros int64
 	var first, last sql.NullString
 	if err := tx.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT agent), COALESCE(SUM(billed_microusd),0),
 			MIN(ts), MAX(ts),
-			COALESCE(SUM(CASE WHEN `+IdentityWarnedSQL+` THEN 1 ELSE 0 END),0),
+			COALESCE(SUM(`+IdentityWarnedSQL+` AND `+CallSQL+`),0),
 			COALESCE(SUM(CASE WHEN `+IdentityWarnedSQL+` THEN billed_microusd ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN `+FallbackPricedSQL+` THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN `+FallbackPricedSQL+` THEN billed_microusd ELSE 0 END),0)
+			COALESCE(SUM(`+FallbackPricedSQL+` AND `+CallSQL+`),0),
+			COALESCE(SUM(CASE WHEN `+FallbackPricedSQL+` THEN billed_microusd ELSE 0 END),0),
+			COALESCE(SUM(NOT `+CallSQL+` AND NOT `+FallbackPricedSQL+`),0),
+			COALESCE(SUM(CASE WHEN `+CallSQL+` OR `+FallbackPricedSQL+` THEN 0 ELSE billed_microusd END),0)
 			FROM ai_calls WHERE file_sha256 IN (`+in+`)`, args...).
-		Scan(&rows, &agents, &micros, &first, &last, &warned, &warnedMicros, &fallback, &fallbackMicros); err != nil {
+		Scan(&rows, &agents, &micros, &first, &last, &warned, &warnedMicros, &fallback, &fallbackMicros,
+			&charges, &chargesMicros); err != nil {
 		return fmt.Errorf("counting what the store holds for this import: %w", err)
 	}
 	s.Warned, s.WarnedMicros = warned, money.Micros(warnedMicros)
 	s.Fallback, s.FallbackMicros = fallback, money.Micros(fallbackMicros)
+	s.Charges, s.ChargesMicros = charges, money.Micros(chargesMicros)
 	drows, err := tx.Query(`SELECT COALESCE(door,'`+DoorMain+`'), COUNT(*) FROM ai_calls
 		WHERE file_sha256 IN (`+in+`) GROUP BY 1`, args...)
 	if err != nil {
@@ -1486,6 +1676,31 @@ func (s *focusSummary) recount(tx *sql.Tx, shas []string) error {
 	return nil
 }
 
+// chargeKeys is the call_key of every charge with no call of its own among
+// these files' rows.
+func chargeKeys(tx *sql.Tx, shas []string) ([]string, error) {
+	var out []string
+	for _, sha := range shas {
+		rows, err := tx.Query(`SELECT DISTINCT call_key FROM ai_calls WHERE file_sha256=? AND NOT `+CallSQL, sha)
+		if err != nil {
+			return nil, fmt.Errorf("reading the charges that have no call: %w", err)
+		}
+		for rows.Next() {
+			var k string
+			if err := rows.Scan(&k); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, k)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
 // supersede makes a call that two exports carry count once, when both exports
 // were read through the same door (invariant 106): two doors are two traces, so
 // a call_key match between the main folder and the OpenAI-wire folder is two
@@ -1496,7 +1711,8 @@ func (s *focusSummary) recount(tx *sql.Tx, shas []string) error {
 // generation, read off the row: one step for TokenFuse 1.7.0's x_key_id (the
 // row knows the credential and files an identity refusal under it rather than
 // under the agent it claimed), one more for 1.8.0's x_identity_reason (the row
-// says whether warn mode forwarded it; invariant 100). Between two exports of
+// says whether warn mode forwarded it; invariant 100), and so on to 1.38.0's
+// x_step (invariant 119). Between two exports of
 // the same generation the later file read wins, and the two are copies of the
 // same calls anyway.
 //
@@ -1572,8 +1788,10 @@ func sameFolder(a, b string) bool {
 // exportGenerationSQL is a row's export generation as supersede compares it,
 // the same count processFocusFile makes from the header: a column the header
 // carried is text on every row ("" or a value), a column it lacked is NULL.
+// step is the one number in it, and it is never NULL on a row whose file
+// carried x_step, because such a row is refused (readStepColumns).
 const exportGenerationSQL = `((key_id IS NOT NULL) + (identity_reason IS NOT NULL) + (price_basis IS NOT NULL) + ` +
-	`(pii_findings IS NOT NULL))`
+	`(pii_findings IS NOT NULL) + (reasoning_basis IS NOT NULL) + (step IS NOT NULL))`
 
 func wasWere(n int) string {
 	if n == 1 {
@@ -1610,8 +1828,8 @@ func (s *focusSummary) Sentence(dryRun bool) string {
 		s.RowsAccepted, plural(s.RowsAccepted), agents, plural(agents), s.TotalMicros)
 	if n := s.Superseded; n > 0 {
 		fmt.Fprintf(&b, " %d call%s appeared in more than one export of the same trace and %s "+
-			"counted once; the copy kept is the one from TokenFuse 1.7.0 or later, which names the "+
-			"credential, when there is one.", n, plural(n), wasWere(n))
+			"counted once; the copy kept is the one from the newer export, told by the columns it "+
+			"carries, or the one read last when they do not tell.", n, plural(n), wasWere(n))
 	}
 	if s.twoDoors {
 		fmt.Fprintf(&b, " By door: %d row%s through the main gateway", s.Doors[DoorMain], plural(s.Doors[DoorMain]))
@@ -1633,6 +1851,16 @@ func (s *focusSummary) Sentence(dryRun bool) string {
 	if n := s.Fallback; n > 0 {
 		fmt.Fprintf(&b, " %d call%s (%s) %s priced at a basis other than the gateway's price book, its "+
 			"fallback rate: an estimate, not a bill, kept apart from spend.", n, plural(n), s.FallbackMicros, wasWere(n))
+	} else if s.FallbackMicros > 0 {
+		fmt.Fprintf(&b, " Charges with no call of their own (%s) were priced at a basis other than the gateway's "+
+			"price book, its fallback rate: an estimate, not a bill, kept apart from spend.", s.FallbackMicros)
+	}
+	if s.Charges == 1 {
+		fmt.Fprintf(&b, " 1 row (%s) is a charge with no call of its own, such as a guardrail's: "+
+			"it is spend, and it is not counted as a call.", s.ChargesMicros)
+	} else if s.Charges > 1 {
+		fmt.Fprintf(&b, " %d rows (%s) are charges with no call of their own, such as a guardrail's: "+
+			"they are spend, and they are not counted as calls.", s.Charges, s.ChargesMicros)
 	}
 	if len(s.Unfiled) > 0 {
 		reasons := make([]string, 0, len(s.Unfiled))

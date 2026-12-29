@@ -94,7 +94,7 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 
 	var tagged int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM ai_calls
-		WHERE day LIKE ? AND blocked=0 AND outcome IS NOT NULL AND outcome<>''`,
+		WHERE day LIKE ? AND blocked=0 AND outcome IS NOT NULL AND outcome<>'' AND `+connectors.CallSQL,
 		month+"%").Scan(&tagged); err != nil {
 		return nil, false, err
 	}
@@ -103,7 +103,7 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 	if hasOutcomes {
 		actRows, err := db.Query(`SELECT COALESCE(team,''), model, COUNT(*)
 			FROM ai_calls WHERE day LIKE ? AND blocked=0
-				AND outcome IS NOT NULL AND outcome<>''
+				AND outcome IS NOT NULL AND outcome<>'' AND `+connectors.CallSQL+`
 			GROUP BY COALESCE(team,''), model`, month+"%")
 		if err != nil {
 			return nil, false, err
@@ -193,6 +193,11 @@ type AgentAIRow struct {
 	FallbackCost  money.Micros
 }
 
+// Spent is true when the agent had something to pay for this month: a call the
+// gateway let through, or a charge with no call of its own (invariant 119),
+// whose money would otherwise leave every figure divided by outcomes.
+func (r AgentAIRow) Spent() bool { return r.Calls > r.BlockedCalls || r.Cost != 0 }
+
 // CredentialPrefix is how TokenFuse 1.7.0 files a call refused for identity:
 // under the credential, key:<key id>. It cannot be mistaken for an agent id,
 // which is an agent:// URI or a plain name.
@@ -279,8 +284,8 @@ func BlockedByReason(db *sql.DB, month string) ([]ReasonCount, error) {
 // whose file carried TokenFuse 1.7.0's x_key_id column, and rows whose file
 // did not (ai_calls.key_id NULL, invariant 89).
 func ExportMix(db *sql.DB, month string) (before, from170 int, err error) {
-	err = db.QueryRow(`SELECT COALESCE(SUM(CASE WHEN key_id IS NULL THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN key_id IS NOT NULL THEN 1 ELSE 0 END),0)
+	err = db.QueryRow(`SELECT COALESCE(SUM(key_id IS NULL AND `+connectors.CallSQL+`),0),
+			COALESCE(SUM(key_id IS NOT NULL AND `+connectors.CallSQL+`),0)
 		FROM ai_calls WHERE day LIKE ?`, month+"%").Scan(&before, &from170)
 	return
 }
@@ -310,12 +315,12 @@ func ExportMixNote(before, from170 int) string {
 // it RESERVED before refusing is not in the export. Printing a dollar figure
 // for that would be inventing one; the count is what is actually known.
 func AIByAgent(db *sql.DB, month string) ([]AgentAIRow, error) {
-	rows, err := db.Query(`SELECT agent, COUNT(*),
+	rows, err := db.Query(`SELECT agent, `+connectors.CallsSQL+`,
 			COALESCE(SUM(tokens_in+tokens_out),0), `+spendMicrosSQL+`,
 			SUM(CASE WHEN blocked=1 THEN 1 ELSE 0 END),
-			SUM(CASE WHEN `+connectors.IdentityWarnedSQL+` THEN 1 ELSE 0 END),
+			SUM(`+connectors.IdentityWarnedSQL+` AND `+connectors.CallSQL+`),
 			COALESCE(SUM(CASE WHEN `+connectors.IdentityWarnedSQL+` THEN billed_microusd ELSE 0 END),0),
-			SUM(CASE WHEN `+connectors.FallbackPricedSQL+` THEN 1 ELSE 0 END),
+			SUM(`+connectors.FallbackPricedSQL+` AND `+connectors.CallSQL+`),
 			COALESCE(SUM(CASE WHEN `+connectors.FallbackPricedSQL+` THEN billed_microusd ELSE 0 END),0)
 		FROM ai_calls WHERE day LIKE ?
 		GROUP BY agent ORDER BY 4 DESC, agent ASC`, month+"%")
@@ -414,13 +419,13 @@ type IdentityWarn struct {
 func IdentityWarnings(db *sql.DB, month string) (IdentityWarn, error) {
 	w := IdentityWarn{TeamCalls: map[string]int{}}
 	if err := db.QueryRow(`SELECT
-			COALESCE(SUM(CASE WHEN identity_reason IS NOT NULL THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN identity_reason IS NULL THEN 1 ELSE 0 END),0)
+			COALESCE(SUM(identity_reason IS NOT NULL AND `+connectors.CallSQL+`),0),
+			COALESCE(SUM(identity_reason IS NULL AND `+connectors.CallSQL+`),0)
 		FROM ai_calls WHERE day LIKE ?`, month+"%").Scan(&w.Reported, &w.Unreported); err != nil {
 		return IdentityWarn{}, err
 	}
 	rows, err := db.Query(`SELECT COALESCE(team,''), COALESCE(run_id,''), agent, identity_reason,
-			COUNT(*), COALESCE(SUM(billed_microusd),0)
+			`+connectors.CallsSQL+`, COALESCE(SUM(billed_microusd),0)
 		FROM ai_calls WHERE day LIKE ? AND `+connectors.IdentityWarnedSQL+`
 		GROUP BY 1, 2, 3, 4`, month+"%")
 	if err != nil {
@@ -624,10 +629,10 @@ type ModelAIRow struct {
 // ordered by cost the same way (see AIByAgent's own comment for why
 // BlockedCalls is a count, never an amount).
 func AIByModel(db *sql.DB, month string) ([]ModelAIRow, error) {
-	rows, err := db.Query(`SELECT model, COUNT(*),
+	rows, err := db.Query(`SELECT model, `+connectors.CallsSQL+`,
 			COALESCE(SUM(tokens_in+tokens_out),0), `+spendMicrosSQL+`,
 			SUM(CASE WHEN blocked=1 THEN 1 ELSE 0 END),
-			SUM(CASE WHEN `+connectors.FallbackPricedSQL+` THEN 1 ELSE 0 END),
+			SUM(`+connectors.FallbackPricedSQL+` AND `+connectors.CallSQL+`),
 			COALESCE(SUM(CASE WHEN `+connectors.FallbackPricedSQL+` THEN billed_microusd ELSE 0 END),0)
 		FROM ai_calls WHERE day LIKE ?
 		GROUP BY model ORDER BY 4 DESC, model ASC`, month+"%")
@@ -658,7 +663,7 @@ func AIByModel(db *sql.DB, month string) ([]ModelAIRow, error) {
 // key as zero, never as an error.
 func OutcomeCountsByAgent(db *sql.DB, month string) (map[string]int, error) {
 	rows, err := db.Query(`SELECT agent, COUNT(*) FROM ai_calls
-		WHERE day LIKE ? AND blocked=0 AND outcome IS NOT NULL AND outcome<>''
+		WHERE day LIKE ? AND blocked=0 AND outcome IS NOT NULL AND outcome<>'' AND `+connectors.CallSQL+`
 		GROUP BY agent`, month+"%")
 	if err != nil {
 		return nil, err
@@ -682,9 +687,9 @@ func OutcomeCountsByAgent(db *sql.DB, month string) (map[string]int, error) {
 // settled one, and the packet says which basis it is reporting on.
 func BasisCounts(db *sql.DB, month string) (settled, estimated, blocked int, err error) {
 	err = db.QueryRow(`SELECT
-			COALESCE(SUM(CASE WHEN basis='settled' THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN basis='estimated' THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN basis='blocked' THEN 1 ELSE 0 END),0)
+			COALESCE(SUM(basis='settled' AND `+connectors.CallSQL+`),0),
+			COALESCE(SUM(basis='estimated' AND `+connectors.CallSQL+`),0),
+			COALESCE(SUM(basis='blocked' AND `+connectors.CallSQL+`),0)
 		FROM ai_calls WHERE day LIKE ?`, month+"%").Scan(&settled, &estimated, &blocked)
 	return
 }
@@ -699,6 +704,9 @@ func BasisCounts(db *sql.DB, month string) (settled, estimated, blocked int, err
 // agentsWithNone equals agentsTotal, when nothing was tagged at all; the
 // KPI's own refusal names that count, and its Note carries the same count
 // as a caveat even while it reports, when the coverage is only partial.
+//
+// A charge with no call of its own is in its agent's cost, and the tag it
+// repeats from its call is not a second outcome (invariant 119).
 //
 // An agent whose only calls this month were blocked spent nothing and is
 // counted in neither agentsTotal nor agentsWithNone: it never had a cost
@@ -733,7 +741,7 @@ func CostPerOutcome(db *sql.DB, month string) (perOutcome money.Micros, hasVal b
 	var totalCost money.Micros
 	var totalOutcomes int
 	for _, r := range byAgent {
-		if r.Calls-r.BlockedCalls == 0 {
+		if !r.Spent() {
 			continue
 		}
 		agentsTotal++
@@ -775,6 +783,11 @@ type PriceBasis struct {
 	BookCalls, FallbackCalls, UnreportedCalls, UnstatedCalls int
 	BookCost, FallbackCost, UnreportedCost, UnstatedCost     money.Micros
 	Fallback                                                 []BasisGroup
+	// Charges is the rows that are a charge with no call of their own, a
+	// guardrail's, and ChargesCost what they cost: spend, in none of the
+	// counts of calls above (invariant 119).
+	Charges     int
+	ChargesCost money.Micros
 }
 
 // Calls is every admitted call the month holds.
@@ -788,9 +801,15 @@ func PriceBases(db *sql.DB, month string) (PriceBasis, error) {
 	if has, err := aiCallsTableExists(db); err != nil || !has {
 		return p, err
 	}
+	var charges int64
+	if err := db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(billed_microusd),0) FROM ai_calls
+		WHERE day LIKE ? AND blocked=0 AND NOT `+connectors.CallSQL+` AND NOT `+connectors.FallbackPricedSQL, month+"%").Scan(&p.Charges, &charges); err != nil {
+		return p, err
+	}
+	p.ChargesCost = money.Micros(charges)
 	rows, err := db.Query(`SELECT price_basis IS NOT NULL, COALESCE(price_basis,''), model,
-			COUNT(*), COALESCE(SUM(billed_microusd),0)
-		FROM ai_calls WHERE day LIKE ? AND blocked=0
+			`+connectors.CallsSQL+`, COALESCE(SUM(billed_microusd),0)
+		FROM ai_calls WHERE day LIKE ? AND blocked=0 AND (`+connectors.CallSQL+` OR `+connectors.FallbackPricedSQL+`)
 		GROUP BY 1, 2, 3 ORDER BY 5 DESC, 2, 3`, month+"%")
 	if err != nil {
 		return p, err
@@ -897,13 +916,13 @@ func PIIFindings(db *sql.DB, month string) (PIILetThrough, error) {
 		return p, err
 	}
 	if err := db.QueryRow(`SELECT
-			COALESCE(SUM(CASE WHEN pii_findings IS NOT NULL THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(CASE WHEN pii_findings IS NULL THEN 1 ELSE 0 END),0)
+			COALESCE(SUM(pii_findings IS NOT NULL AND `+connectors.CallSQL+`),0),
+			COALESCE(SUM(pii_findings IS NULL AND `+connectors.CallSQL+`),0)
 		FROM ai_calls WHERE day LIKE ? AND blocked=0`, month+"%").Scan(&p.Reported, &p.Unreported); err != nil {
 		return p, err
 	}
 	rows, err := db.Query(`SELECT agent, pii_findings FROM ai_calls
-		WHERE day LIKE ? AND `+connectors.PIILetThroughSQL, month+"%")
+		WHERE day LIKE ? AND `+connectors.PIILetThroughSQL+` AND `+connectors.CallSQL, month+"%")
 	if err != nil {
 		return p, err
 	}

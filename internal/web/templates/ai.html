@@ -9,12 +9,12 @@
 <div class="tiles">
   <div class="tile"><div class="k">This month</div><div class="v">{{.Total}}</div><div class="s">{{if .Real}}read from a connector{{else}}across every model{{end}}</div></div>
   <div class="tile"><div class="k">Tokens</div><div class="v">{{.Tokens}}</div><div class="s">measured, not derived from cost</div></div>
-  {{if .Basis.FallbackCalls}}<div class="tile"><div class="k">Fallback-priced</div><div class="v up">{{.Basis.FallbackCost}}</div><div class="s">an estimate, not in this month's spend</div></div>{{end}}
+  {{if or .Basis.FallbackCalls .Basis.FallbackCost}}<div class="tile"><div class="k">Fallback-priced</div><div class="v up">{{.Basis.FallbackCost}}</div><div class="s">an estimate, not in this month's spend</div></div>{{end}}
   <div class="tile"><div class="k">Anomalies here</div><div class="v {{if .Anomalies}}up{{end}}">{{.Anomalies}}</div><div class="s"><a href="/anomalies?source=ai">on the AI desk</a></div></div>
 </div>
 
 {{if .Warn.Calls}}<p class="msg"><strong>{{.Warn.Calls}} call{{if ne .Warn.Calls 1}}s{{end}} ({{.Warn.Cost}})</strong> this month {{if eq .Warn.Calls 1}}was{{else}}were{{end}} forwarded under identity warn mode: the gateway's identity check would have refused {{if eq .Warn.Calls 1}}it{{else}}them{{end}}, and the spend is counted under the agent id {{if eq .Warn.Calls 1}}it{{else}}each{{end}} claimed. <a href="#identity-warn">Which teams and runs</a>.</p>{{end}}
-{{if .Basis.FallbackCalls}}<p class="msg"><strong>{{.Basis.FallbackCalls}} call{{if ne .Basis.FallbackCalls 1}}s{{end}} ({{.Basis.FallbackCost}})</strong> this month {{if eq .Basis.FallbackCalls 1}}was{{else}}were{{end}} priced at the gateway's fallback rate, because its price book had no price for the model: an estimate, not a bill. {{if eq .Basis.FallbackCalls 1}}It is{{else}}They are{{end}} kept out of this month's spend and out of every cost below, and shown apart. <a href="#price-basis">Which models</a>.</p>{{end}}
+{{if or .Basis.FallbackCalls .Basis.FallbackCost}}<p class="msg"><strong>{{if .Basis.FallbackCalls}}{{.Basis.FallbackCalls}} call{{if ne .Basis.FallbackCalls 1}}s{{end}}{{else}}Charges with no call of their own{{end}} ({{.Basis.FallbackCost}})</strong> this month {{if eq .Basis.FallbackCalls 1}}was{{else}}were{{end}} priced at the gateway's fallback rate, because its price book had no price for the model: an estimate, not a bill. {{if eq .Basis.FallbackCalls 1}}It is{{else}}They are{{end}} kept out of this month's spend and out of every cost below, and shown apart. <a href="#price-basis">Which models</a>.</p>{{end}}
 {{if .MixedNote}}<p class="msg">{{.MixedNote}}</p>{{end}}
 {{if .ExportNote}}<p class="msg">{{.ExportNote}}</p>{{end}}
 
@@ -60,7 +60,7 @@
         <td>{{.Agent}}{{if .Credential}} <span class="chip grain">credential, not an agent</span><span class="sub">calls refused for identity are filed under the key that sent them</span>{{end}}{{if .WarnedCalls}} <span class="chip triaged">identity warn</span><span class="sub">{{.WarnedCalls}} of these calls ({{.WarnedCost}}) forwarded although the identity check failed</span>{{end}}</td>
         <td class="num">{{.Calls}}</td>
         <td class="num">{{.Tokens}}</td>
-        <td class="num">{{.Cost}}{{if .FallbackCalls}}<span class="sub">+ {{.FallbackCost}} fallback-priced, {{.FallbackCalls}} {{plural .FallbackCalls "call" "calls"}}, not in this cost</span>{{end}}</td>
+        <td class="num">{{.Cost}}{{if or .FallbackCalls .FallbackCost}}<span class="sub">+ {{.FallbackCost}} fallback-priced{{if .FallbackCalls}}, {{.FallbackCalls}} {{plural .FallbackCalls "call" "calls"}}{{end}}, not in this cost</span>{{end}}</td>
         <td class="num">{{if .BlockedCalls}}{{.BlockedCalls}}<span class="sub">{{.BlockedText}}</span><span class="sub">{{if .OnlyIdentityRefusals}}refused for identity: never forwarded, nothing reserved or spent{{else}}reserved amount not carried in this export{{end}}</span>{{else}}0{{end}}</td>
       </tr>
     {{end}}
@@ -73,9 +73,10 @@
   <div class="body">
     <p class="note">The gateway prices each call from its price book; a model the book has no price for is priced at the gateway's fallback rate, which can be many times the real price. From the version that adds <code>x_price_basis</code> to its export, each row says which, and this console keeps a fallback-priced amount out of spend and shows it here.</p>
     {{if .Basis.BookCalls}}<p>Priced from the book: {{.Basis.BookCalls}} {{plural .Basis.BookCalls "call" "calls"}}, {{.Basis.BookCost}}.</p>{{end}}
-    {{if .Basis.FallbackCalls}}<p><strong>Fallback-priced: {{.Basis.FallbackCalls}} {{plural .Basis.FallbackCalls "call" "calls"}}, {{.Basis.FallbackCost}}</strong>, the gateway's estimate, not a bill, and not in this month's spend.</p>{{end}}
+    {{if or .Basis.FallbackCalls .Basis.FallbackCost}}<p><strong>Fallback-priced: {{if .Basis.FallbackCalls}}{{.Basis.FallbackCalls}} {{plural .Basis.FallbackCalls "call" "calls"}}{{else}}charges with no call of their own{{end}}, {{.Basis.FallbackCost}}</strong>, the gateway's estimate, not a bill, and not in this month's spend.</p>{{end}}
     {{if .Basis.UnreportedCalls}}<p class="note">Price basis not reported by this gateway version: {{.Basis.UnreportedCalls}} {{plural .Basis.UnreportedCalls "call" "calls"}} ({{.Basis.UnreportedCost}}) came from an export without the column, so whether {{if eq .Basis.UnreportedCalls 1}}it was{{else}}any of them was{{end}} priced at the fallback rate cannot be told. They are counted as spend, as they always were.</p>{{end}}
     {{if .Basis.UnstatedCalls}}<p class="note">{{.Basis.UnstatedCalls}} {{plural .Basis.UnstatedCalls "call" "calls"}} ({{.Basis.UnstatedCost}}) came from an export with the column and no basis on the row; counted as spend.</p>{{end}}
+    {{if .Basis.Charges}}<p class="note">Charges with no call of their own: {{.Basis.Charges}}, {{.Basis.ChargesCost}}. A guardrail's charge is one: it is counted as spend and not as a call.</p>{{end}}
   </div>
   {{if .Basis.Fallback}}
   <div class="scroll">

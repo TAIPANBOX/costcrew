@@ -865,7 +865,7 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 		args := append([]any{}, doorArgs...)
 		args = append(args, from, to)
 		q, err := db.Query(`SELECT agent, COALESCE(door,'`+DoorMain+`'), model, ts, billed_microusd,
-				CASE WHEN `+FallbackPricedSQL+` THEN billed_microusd ELSE 0 END
+				CASE WHEN `+FallbackPricedSQL+` THEN billed_microusd ELSE 0 END, `+CallSQL+`
 			FROM ai_calls WHERE `+gatewayWhere+` AND day BETWEEN ? AND ?`, args...)
 		if err != nil {
 			return rec, fmt.Errorf("summing the journal: %w", err)
@@ -873,7 +873,8 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 		for q.Next() {
 			var agent, door, model, ts string
 			var micros, fallback int64
-			if err := q.Scan(&agent, &door, &model, &ts, &micros, &fallback); err != nil {
+			var isCall int
+			if err := q.Scan(&agent, &door, &model, &ts, &micros, &fallback, &isCall); err != nil {
 				q.Close()
 				return rec, err
 			}
@@ -887,7 +888,7 @@ func ReconcileAWS(db *sql.DB, from, to string) (AWSReconciliation, error) {
 			}
 			r.GatewayMicros = s
 			r.GatewayFallbackMicros += fallback
-			r.GatewayCalls++
+			r.GatewayCalls += isCall // a guardrail's charge is money and no call (invariant 119)
 			doorsOf[k][door] = true
 			t, parsed := parseStoredTime(ts)
 			// A call at or after the last hour the bill's usage covers is not
