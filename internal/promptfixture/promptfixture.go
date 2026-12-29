@@ -559,6 +559,8 @@ var Classes = map[string]Class{
 	// Invariant 119: x_reasoning_basis, "reported" or "estimated", and
 	// x_price_mode, "standard" and its like: the gateway's own words.
 	"ai_calls.reasoning_basis": Plain, "ai_calls.price_mode": Plain,
+	// Invariant 120: x_cost_source, the one word gateway-ledger.
+	"ai_calls.cost_source": Plain,
 
 	"allocation_rules.source": ID, "allocation_rules.category": Plain,
 	"allocation_rules.method": Plain, "allocation_rules.note": Free,

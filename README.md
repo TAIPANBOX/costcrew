@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-2112-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2137-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -355,6 +355,17 @@ and `/ai` says how many there were and what they cost. The same version adds
 them, with the cache and reasoning counts, as the gateway wrote them: an empty
 cell is unknown and never zero, and the estimate is added to no figure.
 
+### Either shape of the gateway's export
+
+`tokenfuse focus-export` and `tokenfuse focus-export --spec 1.5` (TokenFuse
+1.38 and later) say the same of a trace, and so does this console after reading
+either: the same calls, tokens and amounts, to the micro-dollar, on every page.
+Put one of them in the folder, or both: a call in both is counted once. In the
+1.5 file the cost is `EffectiveCost`, what the gateway charged its own ledger,
+and `BilledCost` is 0, because the gateway invoices nobody. A 1.5 file whose
+shape the console does not know, one from TokenFuse 1.31 to 1.37 among them, is
+refused whole, and the connector's page gives the row and the reason.
+
 ### Reading the gateway's export without a click
 
 **A launcher points the console at the gateway's export folders, and the AI
@@ -427,7 +438,7 @@ openrouter engine, from `v0.3.0` onward; sign-in through an identity provider
 `-max-run-tokens`, with `-local-parallel` from `v0.5.0` onward. The `v0.2.0` image has neither
 `-gateway` nor `-behind-tls`: passing `-gateway` to that image exits with
 `flag provided but not defined`. The `costcrew-run` binary in `v0.2.0` already
-accepts its separate `-gateway` flag. Pin `ghcr.io/taipanbox/costcrew:v0.12.1`
+accepts its separate `-gateway` flag. Pin `ghcr.io/taipanbox/costcrew:v0.13.0`
 for the console flags and complete release assets.
 
 Inside the stack, `./up.sh --with-finops` from
@@ -564,6 +575,7 @@ the way the ingress reads a bucket:
 | `-sub-dir A/B` | folders between the bucket's root and the vendor folder |
 | `-vendor NAME` | the vendor folder (default `TokenFuse`) |
 | `-prefix NAME` | the file prefix (default `costcrew`) |
+| `-allow-left-out` | write the drop even when rows are left out of it for a name FOCUS cannot carry (see below) |
 
 Each run writes the whole month so far into a new epoch folder, because the
 ingress reads the latest one; it never writes into a folder that exists or
@@ -571,10 +583,15 @@ behind a later one. A row is one UTC day, unit, agent, model and credential.
 Its costs are the gateway's exact sums in micro-dollars, never rounded, and
 its `Tags` carry `tokenfuse/agent`, `tokenfuse/unit`, `tokenfuse/model` and
 `tokenfuse/key_id`. A call exported twice is counted once, as on the console.
-Blocked calls cost nothing and are counted in `x_BlockedCalls`. A drop is all
-or nothing: if the reader refuses a row, cannot read a file, or meets a value
-that would open as a spreadsheet formula, no folder is written and the tool
-says why (exit 1).
+Blocked calls cost nothing and are counted in `x_BlockedCalls`. If the reader
+refuses a row or cannot read a file, no folder is written and the tool says
+why (exit 1). The same goes for a row whose agent, model, provider, unit or key
+would open as a spreadsheet formula (a model named `@cf/meta/...` is one): FOCUS
+has a name keep its spelling, so the row cannot be in the drop, and a drop
+replaces its month in Cloudability, so a smaller one would be a wrong figure.
+The refusal names every such value with its calls and exact money. With
+`-allow-left-out` the drop is written without those rows, and the same sentence
+(`LEFT OUT of the drop: ...`) is in the summary and on stderr.
 
 The tool makes no network call. Copying the folder to the bucket is a
 separate step, run after the tool has exited:
@@ -882,9 +899,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 2112 tests, 33 packages
+go test ./...                        # 2137 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 835 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 902 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```

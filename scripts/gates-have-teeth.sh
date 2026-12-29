@@ -5099,8 +5099,8 @@ run_case $'re-export: the credential column not written' \
 	$'TestTheKeyAndTheBlockReasonAreKeptWhenTheExportCarriesThem' \
 	$'the two honest calls with their key' \
 	internal/connectors/tokenfusefocus.go \
-	$'\t\t\trow.KeyID, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings,' \
-	$'\t\t\tnil, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings,'
+	$'\t\trow.KeyID, row.BlockReason, row.IdentityReason, w.door, row.PriceBasis, row.PIIFindings,' \
+	$'\t\tnil, row.BlockReason, row.IdentityReason, w.door, row.PriceBasis, row.PIIFindings,'
 run_case $'re-export: a refusal with client keys off reported as bad data' \
 	fail \
 	./internal/connectors \
@@ -5630,21 +5630,21 @@ run_case $'cloudability: a formula cell through both checks' \
 	fail \
 	./tools/cloudability \
 	$'TestHostileInputMakesNoDrop' \
-	$'a drop was written from an agent that opens as a formula' \
+	$'a drop was written from nothing but an agent that opens as a formula' \
 	tools/cloudability/drop.go \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); reason != "" {' \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); false && reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); false && reason != "" {' \
 	tools/cloudability/focus.go \
-	$'\t\tif reason := plainname.Check(c.id, v, textMaxBytes); reason != "" {' \
-	$'\t\tif reason := plainname.Check(c.id, v, textMaxBytes); false && reason != "" {'
+	$'\t\tif reason := plainname.CheckCell(c.id, v, textMaxBytes); reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(c.id, v, textMaxBytes); false && reason != "" {'
 run_case $'cloudability: the export check alone removed, the validator still stops a formula' \
 	pass \
 	./tools/cloudability \
 	$'TestHostileInputMakesNoDrop' \
 	$'' \
 	tools/cloudability/drop.go \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); reason != "" {' \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); false && reason != "" {'
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); false && reason != "" {'
 run_case $'cloudability: LoadTokenFuseFocus reports no refused rows' \
 	fail \
 	./internal/connectors \
@@ -5953,8 +5953,8 @@ run_case $'price basis: the basis is not written' \
 	$'TestThePriceBasisIsKeptAndAFallbackIsLeftOutOfTheLedger' \
 	$'with price_basis "known", want 3' \
 	internal/connectors/tokenfusefocus.go \
-	$'row.IdentityReason, door, row.PriceBasis, row.PIIFindings,' \
-	$'row.IdentityReason, door, nil, row.PIIFindings,'
+	$'row.IdentityReason, w.door, row.PriceBasis, row.PIIFindings,' \
+	$'row.IdentityReason, w.door, nil, row.PIIFindings,'
 run_case $'price basis: a fallback estimate reaches the ledger' \
 	fail \
 	./internal/connectors \
@@ -6044,8 +6044,8 @@ run_case $'pii: the findings not written' \
 	$'TestThePIIFindingsAreKeptWhenTheExportCarriesThem' \
 	$'stored as not reporting it' \
 	internal/connectors/tokenfusefocus.go \
-	$'row.IdentityReason, door, row.PriceBasis, row.PIIFindings,' \
-	$'row.IdentityReason, door, row.PriceBasis, nil,'
+	$'row.IdentityReason, w.door, row.PriceBasis, row.PIIFindings,' \
+	$'row.IdentityReason, w.door, row.PriceBasis, nil,'
 run_case $'pii: a kind that is not a scanner word let in' \
 	fail \
 	./internal/connectors \
@@ -7045,24 +7045,24 @@ run_case $'step export: the newest file is not told from the one before it' \
 	$'if _, ok := col["x_step"]; ok {\n\t\tsum.generation++' \
 	$'if _, ok := col["x_step"]; ok && false {\n\t\tsum.generation++' \
 	internal/connectors/tokenfusefocus.go \
-	$'+ (step IS NOT NULL))`' \
-	$')`'
+	$' + (step IS NOT NULL) + (cost_source' \
+	$' + (cost_source'
 run_case $'step export: the generation counted on an estimate the row can lack' \
 	fail \
 	./internal/connectors \
 	$'TestANewerExportIsKeptWhicheverFileIsReadLast' \
 	$'' \
 	internal/connectors/tokenfusefocus.go \
-	$'+ (step IS NOT NULL))`' \
-	$'+ (tool_result_tokens_est IS NOT NULL))`'
+	$'+ (step IS NOT NULL) + (cost_source' \
+	$'+ (tool_result_tokens_est IS NOT NULL) + (cost_source'
 run_case $'step export: the generation counted on a cache count the row can lack' \
 	fail \
 	./internal/connectors \
 	$'TestANewerExportIsKeptWhicheverFileIsReadLast' \
 	$'' \
 	internal/connectors/tokenfusefocus.go \
-	$'+ (step IS NOT NULL))`' \
-	$'+ (cache_read_tokens IS NOT NULL))`'
+	$'+ (step IS NOT NULL) + (cost_source' \
+	$'+ (cache_read_tokens IS NOT NULL) + (cost_source'
 run_case $'step export: the file with reasoning_basis is not told from an older one' \
 	fail \
 	./internal/connectors \
@@ -7120,8 +7120,8 @@ run_case $'step export: a column the later readers need is left out' \
 	$'TestStartingTwiceAddsNoColumnTwice' \
 	$'' \
 	internal/connectors/tokenfusefocus.go \
-	$', "out_microusd INTEGER"}' \
-	$'}'
+	$', "out_microusd INTEGER",' \
+	$','
 run_case $'charge: counted among the calls of the import\'s sentence' \
 	fail \
 	./internal/connectors \
@@ -7729,6 +7729,542 @@ run_case $'per run: the kpis tool hides why a figure is open' \
 	tools/run/tools.go \
 	$'if k.Was != "" || k.Open {' \
 	$'if k.Was != "" {'
+run_case $'focus 1.5: the file is not told from the default export' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'does not say how the file was read' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if _, ok := col[n]; ok {\n\t\t\treturn true' \
+	$'if _, ok := col[n]; ok {\n\t\t\treturn false'
+run_case $'focus 1.5: a row of one kind of token is read as a call' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'calls and' \
+	internal/connectors/tokenfusefocus15.go \
+	$'\t\tif c.next <= c.parts {\n\t\t\tcontinue\n\t\t}\n' \
+	$''
+run_case $'focus 1.5: the cost is taken from BilledCost' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'0 micro-dollars' \
+	internal/connectors/tokenfusefocus15.go \
+	$'cost, err := parseAmount15(at("EffectiveCost"))' \
+	$'cost, err := parseAmount15(at("BilledCost"))'
+run_case $'focus 1.5: a call costs what its first row says' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'micro-dollars, want' \
+	internal/connectors/tokenfusefocus15.go \
+	$'c.total, c.tokens[k], c.cost[k] = total, n, cost' \
+	$'if part == 1 {\n\t\tc.total = total\n\t}\n\tc.tokens[k], c.cost[k] = n, cost'
+run_case $'focus 1.5: the hour of a cache write is added twice' \
+	fail \
+	./internal/connectors \
+	$'^TestACallOfFiveKindRowsIsOneCallWithItsCostSummedOnce$' \
+	$'run-five' \
+	internal/connectors/tokenfusefocus15.go \
+	$'at(c.cost[inputWrite5m] + c.cost[inputWrite1h])' \
+	$'at(c.cost[inputWrite5m] + 2*c.cost[inputWrite1h])'
+run_case $'focus 1.5: the hour of a cache write is left out of the writes' \
+	fail \
+	./internal/connectors \
+	$'^TestACallOfFiveKindRowsIsOneCallWithItsCostSummedOnce$' \
+	$'run-five' \
+	internal/connectors/tokenfusefocus15.go \
+	$'Plus(money.Micros(c.tokens[inputWrite1h]))' \
+	$'Plus(0)'
+run_case $'focus 1.5: input of unknown cache state loses its tokens' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'ai_calls' \
+	internal/connectors/tokenfusefocus15.go \
+	$'Plus(money.Micros(c.tokens[inputUnknown]))' \
+	$'Plus(0)'
+run_case $'focus 1.5: input of unknown cache state loses its money' \
+	fail \
+	./internal/connectors \
+	$'^TestACallOfFiveKindRowsIsOneCallWithItsCostSummedOnce$' \
+	$'run-old' \
+	internal/connectors/tokenfusefocus15.go \
+	$'at(c.cost[inputUncached]+c.cost[inputUnknown])' \
+	$'at(c.cost[inputUncached])'
+run_case $'focus 1.5: an unknown cache state is written as none cached' \
+	fail \
+	./internal/connectors \
+	$'^TestACallOfFiveKindRowsIsOneCallWithItsCostSummedOnce$' \
+	$'run-old' \
+	internal/connectors/tokenfusefocus15.go \
+	$'cached := c.seen[inputRead] || written > 0 || c.tokens[inputUncached] > 0' \
+	$'cached := true'
+run_case $'focus 1.5: a cost with no count is put under input' \
+	fail \
+	./internal/connectors \
+	$'^TestACallOfFiveKindRowsIsOneCallWithItsCostSummedOnce$' \
+	$'no money by kind' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if !c.seen[noKind] {' \
+	$'if true {'
+run_case $'focus 1.5: the marks stay on the text cells' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'ai_calls' \
+	internal/connectors/tokenfusefocus15.go \
+	$'strings.ReplaceAll(unmark(cell), "\\r\\n", "\\n")' \
+	$'cell'
+run_case $'focus 1.5: only the first mark of a cell is taken off' \
+	fail \
+	./internal/connectors \
+	$'^TestAMarkedCellIsReadBackAsItsValue$' \
+	$'unmark(' \
+	internal/connectors/tokenfusefocus15.go \
+	$'starts = c == \';\' || c == \'|\' || c == \'\\t\' || c == \'\\r\' || c == \'\\n\'' \
+	$'starts = false'
+run_case $'focus 1.5: every apostrophe of a cell is taken off' \
+	fail \
+	./internal/connectors \
+	$'^TestAMarkedCellIsReadBackAsItsValue$' \
+	$'unmark(' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if starts && c == \'\\\'\' {' \
+	$'if c == \'\\\'\' || starts && c == \'\\\'\' {'
+run_case $'focus 1.5: a line break kept apart by a mark makes another call' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceExportedBothWaysIsCountedOnce$' \
+	$'calls and' \
+	internal/connectors/tokenfusefocus15.go \
+	$'strings.ReplaceAll(unmark(cell), "\\r\\n", "\\n")' \
+	$'unmark(cell)'
+run_case $'focus 1.5: the file counts as no newer than the default export' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceExportedBothWaysIsCountedOnce$' \
+	$'of the default file' \
+	internal/connectors/tokenfusefocus15.go \
+	$'const generation15 = 7' \
+	$'const generation15 = 5'
+run_case $'focus 1.5: its rows count as no newer than the default export' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceExportedBothWaysIsCountedOnce$' \
+	$'of the default file' \
+	internal/connectors/tokenfusefocus.go \
+	$' + (cost_source IS NOT NULL)' \
+	$''
+run_case $'focus 1.5: where the cost comes from is not kept' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceExportedBothWaysIsCountedOnce$' \
+	$'of the default file' \
+	internal/connectors/tokenfusefocus15.go \
+	$'row.CostSource = &source' \
+	$'_ = source'
+run_case $'focus 1.5: another source of cost is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'provider-invoice' \
+	internal/connectors/tokenfusefocus15.go \
+	$'v != CostSourceLedger {' \
+	$'v == "" {'
+run_case $'focus 1.5: an amount in BilledCost is passed over' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'is not 0' \
+	internal/connectors/tokenfusefocus15.go \
+	$'v != "0" {' \
+	$'v == "-" {'
+run_case $'focus 1.5: another currency is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'currency' \
+	internal/connectors/tokenfusefocus15.go \
+	$'v != "USD" {' \
+	$'v == "" {'
+run_case $'focus 1.5: a purchase is read as usage' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'Purchase' \
+	internal/connectors/tokenfusefocus15.go \
+	$'v != "Usage" {' \
+	$'v == "" {'
+run_case $'focus 1.5: a correction is read as usage' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'Correction' \
+	internal/connectors/tokenfusefocus15.go \
+	$'v := at("ChargeClass"); v != "" {' \
+	$'v := at("ChargeClass"); v == "-" {'
+run_case $'focus 1.5: a refusal that is neither true nor false is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'x_blocked' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if v := at(n); v != "true" && v != "false" {' \
+	$'if v := at(n); v == "-" {'
+run_case $'focus 1.5: a call with a row missing is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'comes next' \
+	internal/connectors/tokenfusefocus15.go \
+	$'} else if part != c.next || parts != c.parts {' \
+	$'} else if parts != c.parts {'
+run_case $'focus 1.5: a call that begins in its middle is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'where a call begins' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if part != 1 {' \
+	$'if part == 0 {'
+run_case $'focus 1.5: a file cut inside a call is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'ends inside a call' \
+	internal/connectors/tokenfusefocus15.go \
+	$'\tif c != nil {\n\t\treturn fmt.Errorf("the file ends' \
+	$'\tif c != nil && c.parts == 0 {\n\t\treturn fmt.Errorf("the file ends'
+run_case $'focus 1.5: rows of two calls are joined' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'is not that of row 3' \
+	internal/connectors/tokenfusefocus15.go \
+	$'rec[i] != c.first[i] {' \
+	$'rec[i] != c.first[i] && rec[i] == "" {'
+run_case $'focus 1.5: a second row of one kind replaces the first' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'a second row of' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if c.seen[k] {' \
+	$'if c.seen[k] && k == noKind {'
+run_case $'focus 1.5: a kind of token nobody knows is read as output' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'does not know' \
+	internal/connectors/tokenfusefocus15.go \
+	$'\treturn 0, fmt.Errorf("SkuPriceDetails names' \
+	$'\treturn output, nil\n\treturn 0, fmt.Errorf("SkuPriceDetails names'
+run_case $'focus 1.5: an amount finer than a micro-dollar is rounded' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'more than six decimals' \
+	internal/connectors/tokenfusefocus15.go \
+	$'len(frac) > 6 {' \
+	$'len(frac) > 60 {'
+run_case $'focus 1.5: a cost on a call that was never sent is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'no tokens and a cost' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if n == 0 && cost != 0 {' \
+	$'if n < 0 && cost != 0 {'
+run_case $'focus 1.5: a kind with no tokens is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'ConsumedQuantity 0' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if n == 0 && (parts != 1 || k != inputUncached) {' \
+	$'if n == 0 && parts > 5 {'
+run_case $'focus 1.5: a count that stands on two rows is read once' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'is on two rows' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if c.once[n] != "" {' \
+	$'if c.once[n] == "-" {'
+run_case $'focus 1.5: a column missing from the header is read as empty' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'missing required column(s)' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if len(missing) > 0 {' \
+	$'if len(missing) > 20 {'
+run_case $'focus 1.5: a column named twice is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'twice' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if len(col) != len(header) {' \
+	$'if len(col) > len(header) {'
+run_case $'focus 1.5: a header of both shapes is read' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'both shapes' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if _, ok := col["ProviderName"]; ok {' \
+	$'if _, ok := col["ProviderName"]; !ok && len(col) == 0 {'
+run_case $'focus 1.5: an older file is refused without saying what to do' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'TokenFuse 1.38' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if has("x_run_id") && !has("x_call_part")' \
+	$'if !has("x_run_id") && !has("x_call_part")'
+run_case $'focus 1.5: a refused file leaves what it had written' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'of a refused file were stored' \
+	internal/connectors/tokenfusefocus.go \
+	$'if _, err := tx.Exec("ROLLBACK TO " + sp); err != nil {' \
+	$'if _, err := tx.Exec("RELEASE " + sp); err != nil {'
+run_case $'focus 1.5: two steps alike are one call across files' \
+	fail \
+	./internal/connectors \
+	$'^TestTwoStepsAlikeInEverythingElseAreTwoCallsAcrossFiles$' \
+	$'kept' \
+	internal/connectors/tokenfusefocus.go \
+	$'(twin.step IS NULL OR ai_calls.step IS NULL OR twin.step = ai_calls.step)' \
+	$'(1 OR twin.step = ai_calls.step)'
+run_case $'focus 1.5: the money of refused rows is not named' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'the refusals and their money are not named' \
+	internal/connectors/tokenfusefocus.go \
+	$'if s.RefusedMicros > 0 {' \
+	$'if s.RefusedMicros < 0 {'
+run_case $'focus 1.5: refused rows with no amount are not named' \
+	fail \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'the refusals and their money are not named' \
+	internal/connectors/tokenfusefocus.go \
+	$'if m := s.RefusedNoCost; m > 0 {' \
+	$'if m := s.RefusedNoCost; m < 0 {'
+run_case $'focus 1.5: the total is called BilledCost' \
+	fail \
+	./internal/connectors \
+	$'^TestTheImportSaysWhichCostA15FileCarries$' \
+	$'total EffectiveCost' \
+	internal/connectors/tokenfusefocus.go \
+	$'\t\tcost = "EffectiveCost"\n' \
+	$'\t\tcost = "BilledCost"\n'
+run_case $'focus 1.5: a check of two files does not say a call is in it twice' \
+	fail \
+	./internal/connectors \
+	$'^TestACheckOfBothShapesSaysThatItsTotalHoldsACallTwice$' \
+	$'want' \
+	internal/connectors/tokenfusefocus.go \
+	$'if dryRun && s.FilesRead > 1 {' \
+	$'if dryRun && s.FilesRead > 9 {'
+run_case $'focus 1.5: a page tells the two shapes apart' \
+	fail \
+	./internal/web \
+	$'^TestEveryPageShowsTheSameOfEitherShapeOfTheExport$' \
+	$'differs from the default export' \
+	internal/connectors/tokenfusefocus15.go \
+	$'FormatInt(c.tokens[output], 10)' \
+	$'FormatInt(c.tokens[inputUncached], 10)'
+run_case $'focus 1.5: the published outcomes lose their label' \
+	fail \
+	./internal/finops \
+	$'^TestThePublished15FileGivesThePublishedOutcomes$' \
+	$'outcome table' \
+	internal/connectors/tokenfusefocus15.go \
+	$'{"x_outcome", "x_outcome"}' \
+	$'{"x_outcome", "x_parent_run_id"}'
+run_case $'focus 1.5: a formula after a separator reaches a download' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'csvCell(' \
+	internal/plainname/plainname.go \
+	$'case isSeparator(s[i-1]):' \
+	$'case false && isSeparator(s[i-1]):'
+run_case $'focus 1.5: a formula behind a blank reaches a download' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'csvCell(' \
+	internal/plainname/plainname.go \
+	$'if r != \'"\' && ' \
+	$'if r != \'"\' || '
+run_case $'focus 1.5: the order missing columns are named in is not a fault' \
+	pass \
+	./internal/connectors \
+	$'^TestTheSameTraceReadFromEitherShapeIsTheSame$' \
+	$'' \
+	internal/connectors/tokenfusefocus15.go \
+	$'\tfor _, c := range ofTheRow {\n\t\tneed(c)\n\t}\n\tfor _, c := range fromCall {\n\t\tneed(c[1])\n\t}\n' \
+	$'\tfor _, c := range fromCall {\n\t\tneed(c[1])\n\t}\n\tfor _, c := range ofTheRow {\n\t\tneed(c)\n\t}\n'
+run_case $'focus 1.5: a call refused in two files is named twice' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'both shapes, import: want " 3 rows refused' \
+	internal/connectors/tokenfusefocus.go \
+	$'if s.refused.again(s.door, id) {' \
+	$'if false && s.refused.again(s.door, id) {'
+run_case $'focus 1.5: a call refused for its identity in two files is named twice' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'both shapes, import: want " 1 call the gateway refused' \
+	internal/connectors/tokenfusefocus.go \
+	$'if !s.refused.again(s.door, id) {' \
+	$'if !s.refused.again(s.door, id) || true {'
+run_case $'focus 1.5: two refused steps are one call' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'two refused steps are named as one' \
+	internal/connectors/tokenfusefocus.go \
+	$'if id.step == "" {' \
+	$'if true || id.step == "" {'
+run_case $'focus 1.5: a refused call whose step is learnt later is another call' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'an export from before the step, import' \
+	internal/connectors/tokenfusefocus.go \
+	$'if r.prior[unknown]+r.change[unknown] > 0 {' \
+	$'if false && r.prior[unknown]+r.change[unknown] > 0 {'
+run_case $'focus 1.5: two refused calls alike in one file are one' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'two calls alike in one file are not both named' \
+	internal/connectors/tokenfusefocus.go \
+	$'if r.local[step] <= r.prior[step] {' \
+	$'if r.prior[step]+r.change[step] > 0 {'
+run_case $'focus 1.5: a call refused at two doors is one' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'refused at each of two doors' \
+	internal/connectors/tokenfusefocus.go \
+	$'[]byte(door + ' \
+	$'[]byte("" + '
+run_case $'focus 1.5: a file cut down with --columns is taken for an older one' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'x_call_part, x_call_parts' \
+	internal/connectors/tokenfusefocus15.go \
+	$' && !has("x_cost_source") {' \
+	$' {'
+run_case $'focus 1.5: a mark is taken off a number' \
+	fail \
+	./internal/connectors \
+	$'^TestAMarkOnANumberIsNotTakenOff$' \
+	$'was read as a number' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if numbers15[n] {' \
+	$'if false && numbers15[n] {'
+run_case $'focus 1.5: a line break inside a text gets a mark' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'Line one' \
+	internal/plainname/plainname.go \
+	$'if at < 0 {\n' \
+	$'if at < 0 {\n\t\t\t\tmark(i)\n'
+run_case $'focus 1.5: a mark on every item of a list' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'why:' \
+	internal/plainname/plainname.go \
+	$'if broken && ' \
+	$'if false && broken && '
+run_case $'focus 1.5: a list item after a semicolon is left without a mark' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'a;- one' \
+	internal/plainname/plainname.go \
+	$'if broken && ' \
+	$'if (broken || true) && '
+run_case $'focus 1.5: the mark goes before the blanks of a part' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'a; =1' \
+	internal/plainname/plainname.go \
+	$'\t\t\tmark(at)\n' \
+	$'\t\t\tmark(i)\n'
+run_case $'focus 1.5: a formula after a separator reaches a Cloudability drop' \
+	fail \
+	./tools/cloudability \
+	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
+	$'want the one good row' \
+	internal/plainname/plainname.go \
+	$'if MarkFormulas(s) != s {' \
+	$'if false && MarkFormulas(s) != s {'
+run_case $'focus 1.5: the drop\'s own check passes a formula after a separator' \
+	fail \
+	./tools/cloudability \
+	$'^TestTheDropValidatorRefusesEachViolation$' \
+	$'after_a_separator' \
+	tools/cloudability/focus.go \
+	$'plainname.CheckCell(c.id, v, textMaxBytes)' \
+	$'plainname.Check(c.id, v, textMaxBytes)'
+run_case $'focus 1.5: one name the drop cannot carry stops the month even when allowed' \
+	fail \
+	./tools/cloudability \
+	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
+	$'the tool refused to write a drop' \
+	tools/cloudability/drop.go \
+	$'\t\t\tl := byReason[reason]\n' \
+	$'\t\t\tif true {\n\t\t\t\treturn c, errors.New(reason)\n\t\t\t}\n\t\t\tl := byReason[reason]\n'
+run_case $'focus 1.5: money left out of a drop is not named' \
+	fail \
+	./tools/cloudability \
+	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
+	$'LEFT OUT of the drop' \
+	tools/cloudability/main.go \
+	$'if len(c.left) > 0 {\n' \
+	$'if false && len(c.left) > 0 {\n'
+run_case $'focus 1.5: a month smaller than it is replaces the full one unasked' \
+	fail \
+	./tools/cloudability \
+	$'^TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed$' \
+	$'was not refused' \
+	tools/cloudability/main.go \
+	$'if len(c.left) > 0 && !cfg.allowLeftOut {' \
+	$'if false && len(c.left) > 0 && !cfg.allowLeftOut {'
+run_case $'focus 1.5: what an allowed drop leaves out is not on stderr' \
+	fail \
+	./tools/cloudability \
+	$'^TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed$' \
+	$'stderr: want' \
+	tools/cloudability/main.go \
+	$'fmt.Fprintf(stderr, "%s: %s\\n"' \
+	$'fmt.Fprintf(io.Discard, "%s: %s\\n"'
+run_case $'focus 1.5: a formula written as a list item gets no mark' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'cmd|' \
+	internal/plainname/plainname.go \
+	$' && !strings.ContainsAny(s, "(|!=@\\uff1d\\uff20")' \
+	$''
 run_case $'estimate: added to an agent\'s billed tokens' \
 	fail \
 	./internal/finops \

@@ -192,6 +192,25 @@ func TestCostPerOutcomeIsPerRunAndMatchesThePublishedFixture(t *testing.T) {
 	}
 }
 
+// The FOCUS 1.5 file of the published trace says the same of it, alone or
+// beside the default one, whichever is read last (invariant 120).
+func TestThePublished15FileGivesThePublishedOutcomes(t *testing.T) {
+	def, f15 := parityFile(t, "export-default.csv"), parityFile(t, "export-1.5.csv")
+	for name, files := range map[string]map[string][]byte{
+		"alone":                     {"export.csv": f15},
+		"before the default export": {"a.csv": f15, "b.csv": def},
+		"after the default export":  {"a.csv": def, "b.csv": f15},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := bareDB(t)
+			importFolder(t, db, files)
+			o := outcomes(t, db, parityMonth)
+			assertPublished(t, o)
+			wantCounts(t, "the month", o.CostPerRun, "ok=5 failed=2 none=1 unclear=0 norun=0 known=6432249 all=6527752")
+		})
+	}
+}
+
 // The copy is TokenFuse's files byte for byte, at the commit SOURCE names.
 func TestThePublishedSetIsTheOneItsSourceNames(t *testing.T) {
 	src := string(parityFile(t, "SOURCE"))
@@ -210,6 +229,7 @@ func TestThePublishedSetIsTheOneItsSourceNames(t *testing.T) {
 	// do not agree with each other and pass.
 	want := map[string]string{
 		"export-default.csv": "c4b9e974cce460f569721d80a5dfc133bf93a1eeec04935b1dc3d686d7e77057",
+		"export-1.5.csv":     "3812889c62e050c7f05e660bcf46bc731fa9eafbf56c5548af204561199c9618",
 		"expected.json":      "1d548ba09ec4929d0d089f4d17793460ef636ef8cb90de913d0712c15191c351",
 	}
 	if !reflect.DeepEqual(named, want) {

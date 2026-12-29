@@ -35,7 +35,7 @@ var addedColumns = []string{
 	"step", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens", "reasoning_tokens",
 	"reasoning_basis", "cost_only", "price_mode", "tool_result_tokens_est", "tool_result_new_tokens_est",
 	"tool_result_count", "in_microusd", "cache_read_microusd", "cache_write_microusd",
-	"cache_write_1h_microusd", "out_microusd",
+	"cache_write_1h_microusd", "out_microusd", "cost_source",
 }
 
 // rowsOf reads columns of every ai_calls row in the trace's order, a NULL as

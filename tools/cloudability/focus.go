@@ -383,7 +383,7 @@ func checkCell(c column, v string) error {
 			}
 		}
 	case text:
-		if reason := plainname.Check(c.id, v, textMaxBytes); reason != "" {
+		if reason := plainname.CheckCell(c.id, v, textMaxBytes); reason != "" {
 			return fmt.Errorf("%s", reason)
 		}
 	}

@@ -567,6 +567,9 @@
         "package": "github.com/TAIPANBOX/costcrew/tools/cloudability",
         "image": true,
         "flags": {
+          "allow-left-out": {
+            "required": false
+          },
           "billing-account-id": {
             "required": true
           },

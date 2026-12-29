@@ -7,4 +7,5 @@ path: contracts/fixtures/outcomes
 
 sha256 of each file:
 c4b9e974cce460f569721d80a5dfc133bf93a1eeec04935b1dc3d686d7e77057  export-default.csv
+3812889c62e050c7f05e660bcf46bc731fa9eafbf56c5548af204561199c9618  export-1.5.csv
 1d548ba09ec4929d0d089f4d17793460ef636ef8cb90de913d0712c15191c351  expected.json

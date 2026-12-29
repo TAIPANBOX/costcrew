@@ -81,12 +81,22 @@ Feature: Agent spend from the gateway reaches Cloudability
     Then the blocked calls cost nothing and are counted on their group's row
     And a group of only blocked calls has no row, and the tool says how many calls that was
 
+  # @test:TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed
+  # @test:TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth
+  Scenario: A month with rows the drop cannot carry is written only when that is allowed
+    Given a model and a unit named like formulas beside other calls
+    When the drop is made
+    Then no drop is written, an earlier drop of the month stays as it was,
+      and the tool says every such name with its calls and its exact money
+    When it is made with -allow-left-out
+    Then the other calls are in the drop, and the same is said in the summary and on stderr
+
   # @test:TestHostileInputMakesNoDrop
   # @test:TestBuildRefusesAnInstantItCannotDateAndATotalThatOverflows
   # @test:TestAnAmountTooLargeToHoldIsRefusedNotWrapped
   # @test:TestFlagsThatWouldWriteOutsideTheFolderAreRefused
   Scenario: Input the tool cannot vouch for makes no drop at all
-    Given an export that is malformed, in another currency, past what 64 bits hold, or carries a cell a spreadsheet would run
+    Given an export that is malformed, in another currency, past what 64 bits hold, or holds nothing but a cell a spreadsheet would run
     And flags that would write outside the drop folder
     When the drop is made
     Then no drop folder is written, and the tool says why

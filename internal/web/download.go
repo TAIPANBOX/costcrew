@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/TAIPANBOX/costcrew/internal/plainname"
 )
 
 // setDisposition names the file a browser saves. mime.FormatMediaType quotes
@@ -89,9 +91,10 @@ func numberCol(name string) csvCol { return csvCol{name, csvNumber} }
 var plainNumber = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
 // csvCell neutralises a cell a spreadsheet would evaluate (OWASP, CSV
-// injection): one that starts with = + - @, a tab or a carriage return gets a
-// leading apostrophe, which every spreadsheet reads as "this is text" and does
-// not display. The value is otherwise kept whole.
+// injection) with an apostrophe, which it reads as "this is text". Where one is
+// needed, at the start and after a character a spreadsheet may split the cell
+// at, is plainname.MarkFormulas, the rule the Cloudability drop is held to as
+// well. The value is otherwise kept whole.
 //
 // The kind decides the one exception. In a number column a plain number is
 // left alone, negative ones included: -1234.56 is an amount, and an
@@ -101,13 +104,10 @@ var plainNumber = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 // still text. A number column that holds something other than a plain number
 // gets the text rule.
 func csvCell(kind csvKind, v string) string {
-	if v == "" || !strings.ContainsRune("=+-@\t\r", rune(v[0])) {
-		return v
-	}
 	if kind == csvNumber && plainNumber.MatchString(v) {
 		return v
 	}
-	return "'" + v
+	return plainname.MarkFormulas(v)
 }
 
 // writeCSV sends a table as a download.

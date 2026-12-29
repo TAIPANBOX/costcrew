@@ -26,7 +26,58 @@ func TestCSVCellNeutralisesByColumnKind(t *testing.T) {
 		{csvText, "a=b", "a=b"},
 		{csvText, "ml-platform", "ml-platform"},
 		{csvText, "", ""},
-		{csvText, " =1", " =1"},
+		// A blank, an invisible character or a quote before the formula is
+		// looked past: what a spreadsheet strips on import differs.
+		{csvText, " =1", "' =1"},
+		{csvText, "\u200b=1", "'\u200b=1"},
+		{csvText, "\ufeff@x", "'\ufeff@x"},
+		{csvText, `"=1`, `'"=1`},
+		{csvText, " x=1", " x=1"},
+		{csvText, "\u200b", "\u200b"},
+		// The full-width forms are read as the plain ones.
+		{csvText, "\uff1d1", "'\uff1d1"},
+		{csvText, "\nx", "'\nx"},
+		// So is a formula that begins where a spreadsheet splits a cell at
+		// something other than a comma.
+		{csvText, "a;=1", "a;'=1"},
+		{csvText, "a|-1", "a|'-1"},
+		{csvText, "a\t+1", "a\t'+1"},
+		{csvText, "a\n@x", "a\n'@x"},
+		// After a separator the mark stands before the formula, not before the
+		// blanks or the rest of the line break.
+		{csvText, "a; =1", "a; '=1"},
+		{csvText, "a\r\n=1", "a\r\n'=1"},
+		{csvText, "a\n\n-1", "a\n\n'-1"},
+		{csvText, "\r\n=1", "'\r\n'=1"},
+		// Text of several lines is text: a line break or a tab inside opens
+		// nothing, and neither does an empty line.
+		{csvText, "Line one\r\nLine two", "Line one\r\nLine two"},
+		{csvText, "one\n\ntwo\n", "one\n\ntwo\n"},
+		{csvText, "a\tb", "a\tb"},
+		{csvText, "a;\tb", "a;\tb"},
+		// A list in a reason stays a list. After a line break only; at the
+		// start of the cell, and after ; | and a tab, the cell itself begins.
+		{csvText, "why:\r\n- one\r\n  - two\n+ three", "why:\r\n- one\r\n  - two\n+ three"},
+		{csvText, "why:\n-1+2", "why:\n'-1+2"},
+		{csvText, "why:\n= 1", "why:\n'= 1"},
+		// A line with anything in it a formula needs to do something is marked,
+		// list or not; the condition ends with the line.
+		{csvText, "why:\n- item one", "why:\n- item one"},
+		{csvText, "why:\r\n- cmd|'/c calc'!A1", "why:\r\n'- cmd|'/c calc'!A1"},
+		{csvText, "why:\n- HYPERLINK(\"x\")", "why:\n'- HYPERLINK(\"x\")"},
+		{csvText, "why:\n+ SUM(1)", "why:\n'+ SUM(1)"},
+		{csvText, "why:\n- Sheet1!A1", "why:\n'- Sheet1!A1"},
+		{csvText, "why:\n- a=1", "why:\n'- a=1"},
+		{csvText, "why:\n- ask @team", "why:\n'- ask @team"},
+		{csvText, "why:\n- a|b", "why:\n'- a|b"},
+		{csvText, "why:\n- one\r\nsee (two)", "why:\n- one\r\nsee (two)"},
+		{csvText, "- one", "'- one"},
+		{csvText, "a;- one", "a;'- one"},
+		{csvText, "a;b|c", "a;b|c"},
+		{csvText, "a\xff;b", "a\xff;b"},
+		// Every character of a unit's own name stays.
+		{csvText, "команда;платформа", "команда;платформа"},
+		{csvNumber, "1;=1", "1;'=1"},
 		// A number column keeps a plain number, the negative ones included.
 		{csvNumber, "-1234.56", "-1234.56"},
 		{csvNumber, "-0.01", "-0.01"},

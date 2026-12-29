@@ -28,10 +28,13 @@
 // and the next run supersedes it.
 //
 // A drop is all or nothing. A row the reader refused, a file it did not read,
-// a value that would print as a spreadsheet formula, a sum that overflows: any
-// of them and no folder is written, because a drop missing money it was given
-// would read in Cloudability as the whole month. Exit 0 wrote a drop, 1 refused
-// the data or failed writing it, 2 refused a flag.
+// a name that would print as a spreadsheet formula, a sum that overflows: any
+// of them and no folder is written, because a drop replaces its month, and one
+// missing money it was given would read in Cloudability as the whole month. For
+// the names alone the operator may say otherwise: with -allow-left-out the drop
+// is written without their rows, and what they carry is said in the summary and
+// on stderr. Exit 0 wrote a drop, 1 refused the data or failed writing it, 2
+// refused a flag.
 package main
 
 import (
@@ -70,6 +73,10 @@ type config struct {
 	month       time.Time
 	accountID   string
 	accountName string
+
+	// allowLeftOut says that a drop without the rows FOCUS
+	// cannot carry is wanted all the same.
+	allowLeftOut bool
 }
 
 func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
@@ -87,6 +94,7 @@ func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
 	month := flag.String("month", "", "the month to drop, YYYY-MM, UTC (default: the current month)")
 	accountID := flag.String("billing-account-id", "", "FOCUS BillingAccountId: the account the gateway's spend is billed under; required, the gateway has none of its own")
 	accountName := flag.String("billing-account-name", "", "FOCUS BillingAccountName; left null when not given")
+	allowLeftOut := flag.Bool("allow-left-out", false, "write the drop even when rows are left out of it for a name FOCUS cannot carry; without it the month is refused")
 	if err := flag.CommandLine.Parse(args); err != nil {
 		return 2
 	}
@@ -96,7 +104,8 @@ func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if err := makeDrop(cfg, t, stdout); err != nil {
+	cfg.allowLeftOut = *allowLeftOut
+	if err := makeDrop(cfg, t, stdout, stderr); err != nil {
 		fmt.Fprintf(stderr, "No drop was written for %s: %v.\n", cfg.month.Format("2006-01"), err)
 		return 1
 	}
@@ -146,11 +155,11 @@ func checkFlags(in, out, rootDir, subDir, vendor, prefix, month, accountID, acco
 		return c, fmt.Errorf("-billing-account-id is required, without padding: FOCUS 1.1 makes BillingAccountId " +
 			"mandatory and never null, and the gateway has no billing account of its own to give it")
 	}
-	if reason := plainname.Check("-billing-account-id", accountID, accountMaxBytes); reason != "" {
+	if reason := plainname.CheckCell("-billing-account-id", accountID, accountMaxBytes); reason != "" {
 		return c, fmt.Errorf("%s", reason)
 	}
 	if accountName != "" {
-		if reason := plainname.Check("-billing-account-name", accountName, accountMaxBytes); reason != "" {
+		if reason := plainname.CheckCell("-billing-account-name", accountName, accountMaxBytes); reason != "" {
 			return c, fmt.Errorf("%s", reason)
 		}
 	}
@@ -160,7 +169,7 @@ func checkFlags(in, out, rootDir, subDir, vendor, prefix, month, accountID, acco
 	return c, nil
 }
 
-func makeDrop(cfg config, now time.Time, stdout io.Writer) error {
+func makeDrop(cfg config, now time.Time, stdout, stderr io.Writer) error {
 	scratch, err := os.MkdirTemp("", "costcrew-cloudability-")
 	if err != nil {
 		return err
@@ -191,6 +200,14 @@ func makeDrop(cfg config, now time.Time, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if len(c.records) == 0 && len(c.left) > 0 {
+		return fmt.Errorf("no row of %s can be in the drop, and an empty one would replace the month in Cloudability "+
+			"with nothing. %s", cfg.month.Format("2006-01"), c.leftOut())
+	}
+	if len(c.left) > 0 && !cfg.allowLeftOut {
+		return fmt.Errorf("a drop replaces the month in Cloudability, and this one would be smaller than the month is. "+
+			"%s -allow-left-out writes it without them", c.leftOut())
+	}
 	if len(c.records) == 0 {
 		return fmt.Errorf("there is no call in the folder that went through in %s to drop (%d outside it, %d blocked), "+
 			"and a drop holds the whole month, so an empty one would replace the month in Cloudability with nothing",
@@ -218,6 +235,10 @@ func makeDrop(cfg config, now time.Time, stdout io.Writer) error {
 	}
 	if c.outside > 0 {
 		fmt.Fprintf(stdout, " %d call%s outside %s left out.", c.outside, plural(c.outside), cfg.month.Format("2006-01"))
+	}
+	if len(c.left) > 0 {
+		fmt.Fprintf(stdout, "\n%s", c.leftOut())
+		fmt.Fprintf(stderr, "%s: %s\n", cfg.month.Format("2006-01"), c.leftOut())
 	}
 	fmt.Fprintf(stdout, "\nThe reader said: %s\n", load.Sentence)
 	fmt.Fprintf(stdout, "Sync %s to the bucket %s; Cloudability reads the latest epoch folder of each month.\n",
