@@ -31,11 +31,4 @@ func BenchmarkAMonthOfAMillionCalls(b *testing.B) {
 			}
 		}
 	})
-	b.Run("by tagged calls", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			if _, has, _, _, err := finops.CostPerTaggedCall(db, dec); err != nil || !has {
-				b.Fatal(has, err)
-			}
-		}
-	})
 }

@@ -32,7 +32,6 @@ type KPI struct {
 	Blocked string // why it cannot be computed, when it cannot
 	Note    string
 	LeftOut string // the money it does not hold, in a sentence; Note has it too
-	Was     string // the figure under the rule before, in a sentence, while both are shown
 }
 
 // Shown is the value as a person reads it: one figure, or a range.
@@ -314,14 +313,17 @@ func costPerOutcomeKPI(db *sql.DB, period string) (KPI, error) {
 		k.Open, k.Note = k.LeftOut != "", strings.TrimSpace(note+" "+k.LeftOut)
 		return k, nil
 	}
+	// A feed whose units spent only at the fallback rate has no cost to
+	// divide, and says so: the figure per run is another measure and does not
+	// take its place.
+	if k.Blocked = feedOfEstimates(us); k.Blocked != "" {
+		return k, nil
+	}
 	o, err := Outcomes(db, period)
 	if err != nil {
 		if k.Blocked = OutcomesRefusal(err); k.Blocked != "" {
 			return k, nil
 		}
-		return k, err
-	}
-	if k.Was, err = PreviousRule(db, period, o.Estimate); err != nil {
 		return k, err
 	}
 	if !o.HasVal() {
@@ -672,6 +674,8 @@ func unitEconomics(db *sql.DB, period string) Capability {
 		}
 		c.Next = "Hold each unit's cost per outcome to a target month by month, so a rise is " +
 			"read as a decision rather than found in the bill."
+	} else if why := feedOfEstimates(us); why != "" {
+		c.Evidence, c.Next = why, "Give the models a price in the gateway's price book, so what the units spend is a cost."
 	}
 	return c
 }

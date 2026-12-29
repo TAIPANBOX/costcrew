@@ -45,7 +45,7 @@ func has(t *testing.T, what, got string, want ...string) {
 	}
 }
 
-func TestTheKPIIsARangeWithTheOldFigureBesideIt(t *testing.T) {
+func TestTheKPIIsARangeFromThePublishedTrace(t *testing.T) {
 	db := kpiDB(t)
 	if err := connectors.Save(db, "tokenfuse-focus", map[string]string{"path": parityDir}); err != nil {
 		t.Fatal(err)
@@ -58,9 +58,6 @@ func TestTheKPIIsARangeWithTheOldFigureBesideIt(t *testing.T) {
 		t.Errorf("the KPI reads %q (value %q, open %v, blocked %q)", k.ShownUnit(), k.Value, k.Open, k.Blocked)
 	}
 	has(t, "the note", k.Note, "7 ended with an outcome and 5 of them succeeded", "the failed ones included", "1 run set no outcome", "That cost 0.10", "both would be lower")
-	// 6.527752 over the 9 calls that carry an outcome, were let through and are not a
-	// guardrail's charge.
-	has(t, "the old figure", k.Was, "Previous rule: 0.73 USD per tagged call", "not the spending", "until v0.14.0")
 }
 
 func TestAClosedRangeIsOneFigure(t *testing.T) {
@@ -104,10 +101,6 @@ func TestTheKPIRefusesWithAReasonAndNeverANumber(t *testing.T) {
 			t.Errorf("%s: the refusal carries an outcome's own text: %q", c.name, k.Blocked)
 		}
 	}
-	// The old rule had a figure where the new one refuses; the reader sees both.
-	if k := kpiOver(t, row{run: "a", ts: at(0), step: 1, label: "abandoned", micros: 20_000}); !strings.Contains(k.Was, "0.02 USD per tagged call") {
-		t.Errorf("the old figure beside a refusal: %q", k.Was)
-	}
 }
 
 func TestASettingOrAMonthThatCannotBeUsedRefusesTheFigureAlone(t *testing.T) {
@@ -144,7 +137,7 @@ func TestTheBusinessFeedKeepsItsPlace(t *testing.T) {
 	}
 	covExec(t, db, `INSERT INTO business_outcomes VALUES('`+dec+`','`+unit+`','claim',4,5000000)`)
 	k := cpoKPI(t, db, dec)
-	if k.Unit != "USD/outcome" || k.Low != "" || k.Open || k.Was != "" || !strings.Contains(k.Note, "outcome feed") {
+	if k.Unit != "USD/outcome" || k.Low != "" || k.Open || !strings.Contains(k.Note, "outcome feed") {
 		t.Errorf("with a feed connected the KPI is %+v", k)
 	}
 	if feed, err := finops.HasOutcomeFeed(db, dec); err != nil || !feed {

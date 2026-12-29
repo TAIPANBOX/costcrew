@@ -3,6 +3,7 @@ package web_test
 import (
 	"fmt"
 	"html"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,6 +28,17 @@ func reads(t *testing.T, page, from, to string) string {
 	return strings.Join(strings.Fields(html.UnescapeString(anyTag.ReplaceAllString("<"+part, " "))), " ")
 }
 
+// gone is a page without the figure counted by tagged calls, which v0.14.0
+// removed.
+func gone(t *testing.T, what, page string) {
+	t.Helper()
+	for _, old := range []string{"Previous rule", "per tagged call", "until v0.14.0"} {
+		if strings.Contains(page, old) {
+			t.Errorf("%s still says %q", what, old)
+		}
+	}
+}
+
 func says(t *testing.T, what, got string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -43,13 +55,14 @@ func TestThePagesShowTheCostOfASuccessfulRunAsARange(t *testing.T) {
 
 	_, body, _ := h.get(t, "/kpis?period=2026-11")
 	says(t, "/kpis", reads(t, body, `id="kpi-cost-per-outcome"`, "</tr>"),
-		"1.29 to 1.31 USD per successful run", "7 ended with an outcome and 5 of them succeeded", "1 run set no outcome",
-		"Previous rule: 0.73 USD per tagged call", "not the spending", "until v0.14.0")
+		"1.29 to 1.31 USD per successful run", "7 ended with an outcome and 5 of them succeeded", "1 run set no outcome")
+	gone(t, "/kpis", body)
 
 	_, body, _ = h.get(t, "/ai")
 	says(t, "/ai", reads(t, body, `id="cost-per-outcome"`, "By agent"),
 		"1.29 to 1.31 USD per successful run", "divided by 5", "The range is open: 1 run set no outcome",
-		"Previous rule: 0.73 USD per tagged call", "A run succeeded when that is case_resolved")
+		"A run succeeded when that is case_resolved")
+	gone(t, "/ai", body)
 	if strings.Contains(body, "business outcomes instead") {
 		t.Error("/ai speaks of a business outcome feed this console does not have")
 	}
@@ -84,7 +97,7 @@ func TestThePagesShowTheCostOfASuccessfulRunAsARange(t *testing.T) {
 	}
 }
 
-func TestThePagesRefuseWithNoSuccessfulRunAndKeepTheOldFigure(t *testing.T) {
+func TestThePagesRefuseWithNoSuccessfulRun(t *testing.T) {
 	h := start(t)
 	h.signUp(t, "owner1", "owner-password-2026")
 	importExportsWeb(t, h, func(_, body string) string {
@@ -92,7 +105,8 @@ func TestThePagesRefuseWithNoSuccessfulRunAndKeepTheOldFigure(t *testing.T) {
 	}, parityExport)
 	_, body, _ := h.get(t, "/kpis?period=2026-11")
 	kpi := reads(t, body, `id="kpi-cost-per-outcome"`, "</tr>")
-	says(t, "/kpis", kpi, "7 runs ended with an outcome this month and none of them", "Previous rule: 0.73", "cannot be computed")
+	says(t, "/kpis", kpi, "7 runs ended with an outcome this month and none of them", "cannot be computed")
+	gone(t, "/kpis", body)
 	if strings.Contains(kpi, "per successful run") {
 		t.Errorf("a refusal carries a figure:\n%s", kpi)
 	}
@@ -117,7 +131,8 @@ func TestTheLeadershipTileStatesNoChangeAcrossAnOpenRange(t *testing.T) {
 	}
 	_, body, _ := h.get(t, "/leadership")
 	tile := reads(t, body, `id="figure-cost-per-outcome"`, `<p class="note">`)
-	says(t, "the tile", tile, "0.02 to 0.07 USD per successful run", "previous: 0.03 USD per successful run", "no change stated", "Previous rule")
+	says(t, "the tile", tile, "0.02 to 0.07 USD per successful run", "previous: 0.03 USD per successful run", "no change stated")
+	gone(t, "/leadership", body)
 	if strings.Contains(tile, "change: ") {
 		t.Errorf("the tile states a change across an open range:\n%s", tile)
 	}
@@ -177,7 +192,7 @@ func TestEveryPageNamesTheEstimateTheFigureLeavesOut(t *testing.T) {
 	}
 	pages("0.25", missing, "the figure is too low")
 	_, body, _ := h.get(t, "/ai")
-	says(t, "/ai", reads(t, body, `id="cost-per-outcome"`, "By agent"), "0.25 USD per tagged call, the fallback-priced amount left out of it too")
+	gone(t, "/ai", body)
 	_, body, _ = h.get(t, "/ai/runs")
 	says(t, "/ai/runs", reads(t, body, `id="outcomes"`, "By run"), "+ 15.00 fallback-priced, not in this cost 0.25 too low: without the fallback-priced amount")
 
@@ -254,4 +269,24 @@ func TestTheRunsNotListedNameTheirEstimate(t *testing.T) {
 	}
 	_, body, _ := h.get(t, "/ai/runs")
 	says(t, "/ai/runs", reads(t, body, "<p class=\"note\">And ", "</p>"), "1 more run", "and 5.00 fallback-priced that is not in spend, not listed")
+}
+
+// The AI page opens when the price basis cannot be added up, and says so.
+func TestTheAIPageRefusesThePriceBasisItCannotAdd(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "owner1", "owner-password-2026")
+	period, _ := executiveMonths(t, h)
+	plantRun(t, h, period, "r1", "small", "book", "case_resolved", true, 0)
+	for _, run := range []string{"big1", "big2"} {
+		if _, err := h.st.DB().Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,run_id,agent,model,tokens_in,tokens_out,billed_microusd,
+			blocked,basis,price_basis) VALUES(?1,1,?2||'-10T12:00:00Z',?2||'-10',?1,?1,?1,1,1,?3,0,'settled','book')`,
+			run, period, int64(math.MaxInt64/2+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, body, _ := h.get(t, "/ai")
+	if code != 200 {
+		t.Fatalf("/ai answers %d", code)
+	}
+	says(t, "/ai", reads(t, body, `id="price-basis"`, `id="pii"`), "too large to add up")
 }

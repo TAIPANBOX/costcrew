@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -227,12 +228,16 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	// The month's admitted calls by the price the gateway settled them at
 	// (invariant 103). A month whose every call was priced off the book has
 	// no row in the ledger and is still a month of real calls.
+	// A month too large to add up refuses that panel and not the page.
 	basis, err := finops.PriceBases(s.db, month)
-	if err != nil {
+	basisRefused := ""
+	if errors.Is(err, finops.ErrTooLarge) {
+		basisRefused = err.Error()
+	} else if err != nil {
 		http.Error(w, "store unavailable", http.StatusInternalServerError)
 		return
 	}
-	real := len(rows) > 0 || basis.Calls() > 0
+	real := len(rows) > 0 || basis.Calls() > 0 || basisRefused != ""
 	if !real {
 		for _, u := range world.AIUnits() {
 			if u.Month != month {
@@ -253,13 +258,8 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var blockedBy []finops.ReasonCount
 	var warn finops.IdentityWarn
 	var pii finops.PIILetThrough
-	var previousRule string
 	fromFeed := false
 	if real {
-		if previousRule, err = finops.PreviousRule(s.db, month, outcomes.Estimate); err != nil {
-			http.Error(w, "store unavailable", http.StatusInternalServerError)
-			return
-		}
 		if fromFeed, err = finops.HasOutcomeFeed(s.db, month); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
@@ -336,13 +336,14 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		Basis       finops.PriceBasis
 		PII         finops.PIILetThrough
 
-		Outcomes                      finops.RunOutcomes
-		OutcomesRefused, PreviousRule string
-		ActionsNote                   string
-		FromFeed                      bool
+		Outcomes        finops.RunOutcomes
+		OutcomesRefused string
+		ActionsNote     string
+		FromFeed        bool
+		BasisRefused    string
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
 		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
-		outcomes, outcomesRefused, previousRule, table.ActionsNote(), fromFeed})
+		outcomes, outcomesRefused, table.ActionsNote(), fromFeed, basisRefused})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are

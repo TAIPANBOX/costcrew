@@ -48,7 +48,6 @@ func TestEveryDBReaderSurfacesAStoreFailure(t *testing.T) {
 		{"AIByModel", func(db *sql.DB) error { _, err := finops.AIByModel(db, period); return err }},
 		{"OutcomeCountsByAgent", func(db *sql.DB) error { _, err := finops.OutcomeCountsByAgent(db, period); return err }},
 		{"BasisCounts", func(db *sql.DB) error { _, _, _, err := finops.BasisCounts(db, period); return err }},
-		{"CostPerOutcome", func(db *sql.DB) error { _, _, _, _, err := finops.CostPerTaggedCall(db, period); return err }},
 		{"AnnouncedEffects", func(db *sql.DB) error { _, err := finops.AnnouncedEffects(db, period); return err }},
 		{"AnnouncedEffectOf", func(db *sql.DB) error { _, _, err := finops.AnnouncedEffectOf(db, "label", "desk"); return err }},
 		{"SeedRules", func(db *sql.DB) error { return finops.SeedRules(db) }},
