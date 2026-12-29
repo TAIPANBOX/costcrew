@@ -19,19 +19,22 @@ import (
 // nothing. So a KPI that cannot be computed says WHY, by name, and the page
 // counts how many did.
 type KPI struct {
-	ID      string
-	Name    string
-	Group   string
-	Value   string
-	Low     string // the lower end, when the figure is a range; Value is then the upper
-	Open    bool   // some of what it would count has no outcome or no price, so it may still move
-	Unit    string
-	Target  string
-	Meets   bool
-	HasVal  bool
-	Blocked string // why it cannot be computed, when it cannot
-	Note    string
-	LeftOut string // the money it does not hold, in a sentence; Note has it too
+	ID     string
+	Name   string
+	Group  string
+	Value  string
+	Low    string // the lower end, when the figure is a range; Value is then the upper
+	Open   bool   // some of what it would count has no outcome or no price, so it may still move
+	Unit   string
+	Target string
+	Meets  bool
+	// NoNumber is true where the target states no number, so it is neither met
+	// nor missed.
+	NoNumber bool
+	HasVal   bool
+	Blocked  string // why it cannot be computed, when it cannot
+	Note     string
+	LeftOut  string // the money it does not hold, in a sentence; Note has it too
 }
 
 // Shown is the value as a person reads it: one figure, or a range.
