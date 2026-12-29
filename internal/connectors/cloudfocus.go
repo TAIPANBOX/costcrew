@@ -196,6 +196,23 @@ CREATE INDEX IF NOT EXISTS cloud_focus_rows_day ON cloud_focus_rows(connector, d
 CREATE INDEX IF NOT EXISTS cloud_focus_rows_path ON cloud_focus_rows(connector, path);
 `
 
+// ensureCloudFocusSchema creates the raw rows' table and adds the columns of
+// invariant 123, each NULL on a row imported before it. It runs from
+// EnsureFocusSchema, so on every start.
+func ensureCloudFocusSchema(db *sql.DB) error {
+	if _, err := db.Exec(cloudFocusSchema); err != nil {
+		return fmt.Errorf("creating cloud_focus_rows: %w", err)
+	}
+	for _, c := range []string{"resource_id TEXT", "agent TEXT", "sku_meter TEXT", "consumed_quantity TEXT",
+		"consumed_unit TEXT", "component TEXT"} {
+		if _, err := db.Exec(`ALTER TABLE cloud_focus_rows ADD COLUMN ` + c); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding cloud_focus_rows.%s: %w", c, err)
+		}
+	}
+	return nil
+}
+
 func cloudFocusReader(spec cloudSpec) Reader {
 	return func(db *sql.DB, cfg map[string]string, opt ImportOptions) (string, error) {
 		return readCloudFocus(spec, db, cfg, opt)
@@ -288,9 +305,6 @@ func readCloudFocus(spec cloudSpec, db *sql.DB, cfg map[string]string, opt Impor
 	}
 	if err := EnsureFocusSchema(db); err != nil {
 		return "", err
-	}
-	if _, err := db.Exec(cloudFocusSchema); err != nil {
-		return "", fmt.Errorf("creating cloud_focus_rows: %w", err)
 	}
 	path := strings.TrimSpace(cfg["path"])
 	if path == "" {
