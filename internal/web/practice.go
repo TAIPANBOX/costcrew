@@ -57,10 +57,12 @@ func (s *Server) kpis(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case k.Blocked != "":
 					return 0
+				case k.NoNumber:
+					return 2
 				case !k.Meets:
 					return 1
 				}
-				return 2
+				return 3
 			}
 			return cmpInt(rank(a), rank(b))
 		},

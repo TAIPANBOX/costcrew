@@ -53,7 +53,12 @@ func withUnit(v, unit string) string {
 // KPIs computes the library against whatever the console actually holds.
 func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	var out []KPI
-	add := func(k KPI) { out = append(out, k) }
+	add := func(k KPI) {
+		if noNumberTargets[k.Target] {
+			k.NoNumber, k.Meets = true, false
+		}
+		out = append(out, k)
+	}
 
 	// -------------------------------------------------- allocation
 	a, err := Allocate(db, period)
@@ -293,6 +298,10 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	return out, nil
 }
 
+// noNumberTargets are the targets that name a direction and no number. A
+// measure with one is neither met nor missed.
+var noNumberTargets = map[string]bool{"trending up": true, "trending down": true, "as low as it goes": true}
+
 func blockedIf(cond bool, why string) string {
 	if cond {
 		return why
@@ -364,7 +373,7 @@ func KPICounts(ks []KPI) (reporting, blocked, meeting int) {
 			continue
 		}
 		reporting++
-		if k.Meets {
+		if k.Meets && !k.NoNumber {
 			meeting++
 		}
 	}

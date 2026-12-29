@@ -8601,6 +8601,14 @@ run_case $'run cost: a meter is not looked at' \
 	internal/connectors/cloudfocus.go \
 	$'(r.meter == "" || matches(r.meter, meter))' \
 	$'(true || matches(r.meter, meter))'
+run_case $'kpi targets: a direction is judged against a number again' \
+	fail \
+	./internal/finops \
+	$'^TestAMeasureWithNoNumericTargetIsNeitherMetNorBelow$' \
+	$'' \
+	internal/finops/kpi.go \
+	$'k.NoNumber, k.Meets = true, false' \
+	$'k.NoNumber = false'
 
 
 # The coverage-floor cases are not run_case mutations, take about a second,
