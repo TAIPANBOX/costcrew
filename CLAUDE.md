@@ -84,8 +84,8 @@ health path passed.
 ## Gates
 
 ```sh
-go test ./...                        # 2136 tests, 33 packages
-./scripts/gates-have-teeth.sh        # 899 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
+go test ./...                        # 2137 tests, 33 packages
+./scripts/gates-have-teeth.sh        # 902 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
 ./scripts/teeth-shards-cover-every-case.sh  # the shards partition the cases: none missing, none twice; with no N, also what ci.yml runs and the plan
 ./scripts/teeth-plan.sh 8 [LOG...]  # remake scripts/teeth-shard-plan.tsv from the seconds in green teeth logs (CI logs work)
 ./scripts/ci-required-checks-wait-for-every-job.sh  # gate and teeth wait for every job, and are red when one is not green

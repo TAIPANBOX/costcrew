@@ -81,12 +81,15 @@ Feature: Agent spend from the gateway reaches Cloudability
     Then the blocked calls cost nothing and are counted on their group's row
     And a group of only blocked calls has no row, and the tool says how many calls that was
 
+  # @test:TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed
   # @test:TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth
-  Scenario: A name the drop cannot carry costs its row, not the month
-    Given a model named like a formula beside other calls
+  Scenario: A month with rows the drop cannot carry is written only when that is allowed
+    Given a model and a unit named like formulas beside other calls
     When the drop is made
-    Then the other calls are in the drop
-    And the tool says which name was left out, with its calls and its exact money
+    Then no drop is written, an earlier drop of the month stays as it was,
+      and the tool says every such name with its calls and its exact money
+    When it is made with -allow-left-out
+    Then the other calls are in the drop, and the same is said in the summary and on stderr
 
   # @test:TestHostileInputMakesNoDrop
   # @test:TestBuildRefusesAnInstantItCannotDateAndATotalThatOverflows

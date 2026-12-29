@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -715,8 +716,64 @@ func TestHostileInputMakesNoDrop(t *testing.T) {
 	}
 }
 
-// A name FOCUS could carry only altered costs its own row and not the month,
-// and the tool says which name and how much money.
+// A drop replaces its month in Cloudability, so one with rows left out is a
+// smaller month nobody would notice in a scheduled run. It is written only when
+// the operator says so, and what is missing is said in full either way.
+func TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed(t *testing.T) {
+	in, out := t.TempDir(), t.TempDir()
+	ok := call{at: "2026-10-01T09:00:00.000Z", agent: reconciler, unit: "payments", key: "recon-key", cost: "0.250000"}
+	writeExport(t, in, "a.csv", true, ok)
+	dropAt(t, in, out, at)
+	before := filesUnder(t, out)
+
+	model, unit := ok, ok
+	model.model, model.cost = "@cf/meta/llama-3.1-8b-instruct", "0.004100"
+	unit.unit, unit.cost = "north;=south", "0.002500"
+	writeExport(t, in, "a.csv", true, ok, model, unit)
+	said := []string{"LEFT OUT of the drop: 2 rows, 2 calls, 0.006600 USD.",
+		`x_model "@cf/meta/llama-3.1-8b-instruct"`, "(1 row, 1 call, 0.004100 USD)",
+		`x_unit "north;=south"`, "(1 row, 1 call, 0.002500 USD)"}
+	hears := func(what, text string, also ...string) {
+		t.Helper()
+		for _, w := range append(also, said...) {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: want %q in:\n%s", what, w, text)
+			}
+		}
+	}
+
+	later := at.Add(time.Hour)
+	r := runTool(t, later, baseFlags(in, out)...)
+	if r.code != 1 {
+		t.Errorf("a drop smaller than its month was not refused: exit %d", r.code)
+	}
+	hears("the refusal", r.stderr, "No drop was written", "-allow-left-out")
+	if got := filesUnder(t, out); !reflect.DeepEqual(got, before) {
+		t.Errorf("a refused drop changed the folder: %v, was %v", got, before)
+	}
+
+	r = dropAt(t, in, out, later, "-allow-left-out")
+	hears("the summary", r.stdout)
+	hears("stderr", r.stderr)
+	if d := readDrop(t, out, later); len(d.rows) != 1 || d.rows[0]["BilledCost"] != "0.250000" {
+		t.Errorf("want the one good row at 0.250000, got %v", d.rows)
+	}
+
+	// With nothing left to write there is no drop, allowed or not.
+	writeExport(t, in, "a.csv", true, model, unit)
+	before = filesUnder(t, out)
+	r = runTool(t, later.Add(time.Hour), append(baseFlags(in, out), "-allow-left-out")...)
+	if r.code != 1 {
+		t.Errorf("an empty month was written over a full one: exit %d", r.code)
+	}
+	hears("the empty month", r.stderr, "replace the month in Cloudability with nothing")
+	if got := filesUnder(t, out); !reflect.DeepEqual(got, before) {
+		t.Errorf("a refused drop changed the folder: %v, was %v", got, before)
+	}
+}
+
+// Whatever keeps a name out, its own rows are left out and no other, and the
+// tool says which name and how much money.
 func TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth(t *testing.T) {
 	ok := call{at: "2026-10-01T09:00:00.000Z", agent: reconciler, unit: "payments", key: "recon-key", cost: "0.250000"}
 	with := func(edit func(*call)) call { c := ok; c.cost = "0.004100"; edit(&c); return c }
@@ -741,7 +798,7 @@ func TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth(t *testing.T) {
 			refused := c.bad
 			refused.cost, refused.blocked, refused.reason, refused.at = "0", true, "budget_exceeded", "2026-10-02T10:00:00.000Z"
 			writeExport(t, in, "a.csv", true, ok, c.bad, second, refused)
-			r := dropAt(t, in, out, at)
+			r := dropAt(t, in, out, at, "-allow-left-out")
 			d := readDrop(t, out, at)
 			if len(d.rows) != 1 || d.rows[0]["BilledCost"] != "0.250000" {
 				t.Errorf("want the one good row at 0.250000, got %v", d.rows)
@@ -759,8 +816,8 @@ func TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth(t *testing.T) {
 	// Nothing left out is not mentioned.
 	in, out := t.TempDir(), t.TempDir()
 	writeExport(t, in, "a.csv", true, ok)
-	if r := dropAt(t, in, out, at); strings.Contains(r.stdout, "LEFT OUT") {
-		t.Errorf("a whole month reads as one with rows left out:\n%s", r.stdout)
+	if r := dropAt(t, in, out, at, "-allow-left-out"); strings.Contains(r.stdout+r.stderr, "LEFT OUT") {
+		t.Errorf("a whole month reads as one with rows left out:\n%s%s", r.stdout, r.stderr)
 	}
 	// The operator's own flags are held to the same rule, before anything is read.
 	for _, f := range []string{"-billing-account-id", "-billing-account-name"} {

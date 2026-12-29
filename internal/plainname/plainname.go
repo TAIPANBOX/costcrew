@@ -81,8 +81,11 @@ func CheckCell(label, s string, max int) string {
 // write in a reason, and marking it shows an apostrophe on every item. A cell
 // with a line break in it is always written in quotes, so a spreadsheet reads
 // it as one cell and starts nothing at the break. Only a reader that ignores
-// the quotes begins a cell there; for that one = and @, and a sign that stands
-// against its value, are marked still. After ; or | there is no such exception:
+// the quotes begins a cell there, so the exception holds for a line that could
+// do nothing even then: none of ( | ! = @ in it, which a call, a DDE link, a
+// reference to another sheet and a formula inside a formula need. A list item
+// with brackets in it therefore gets an apostrophe, and that is the accepted
+// price. After ; or | there is no such exception:
 // a cell with only those is written without quotes, and a spreadsheet that
 // splits there does begin a new cell.
 func MarkFormulas(s string) string {
@@ -105,7 +108,7 @@ func MarkFormulas(s string) string {
 				continue
 			}
 			broken := s[i-1] == '\n' || s[i-1] == '\r'
-			if broken && (s[at] == '-' || s[at] == '+') && at+1 < len(s) && s[at+1] == ' ' {
+			if broken && isListItem(s[at:]) {
 				continue
 			}
 			mark(at)
@@ -116,6 +119,15 @@ func MarkFormulas(s string) string {
 	}
 	b.WriteString(s[from:])
 	return b.String()
+}
+
+// isListItem is whether s begins with a line of a list, "- " or "+ " and then
+// text that is no formula even to a program that reads the line as a cell.
+func isListItem(s string) bool {
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	return (strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "+ ")) && !strings.ContainsAny(s, "(|!=@\uff1d\uff20")
 }
 
 func isSeparator(c byte) bool { return strings.IndexByte(";|\t\r\n", c) >= 0 }

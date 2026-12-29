@@ -85,7 +85,9 @@ func (l leftOut) String() string {
 	return s + microsDecimal(l.micros) + " USD"
 }
 
-const namesShown = 10
+// namesShown bounds what a hostile export can print; the rest is counted and
+// its money added up.
+const namesShown = 50
 
 // leftOut says what is in the folder and not in the drop, all of its money
 // first and then name by name.
@@ -103,8 +105,8 @@ func (c contents) leftOut() string {
 	if n := len(c.left) - namesShown; n > 0 {
 		names = append(names, fmt.Sprintf("%d more name%s (%s)", n, plural(int64(n)), rest))
 	}
-	return "LEFT OUT of the drop: " + all.String() + ". Cloudability will show the month without them, because FOCUS 1.1 " +
-		"has a name keep its spelling and these cannot be written in theirs: " + strings.Join(names, "; ") + "."
+	return "LEFT OUT of the drop: " + all.String() + ". FOCUS 1.1 has a name keep its spelling, " +
+		"and these cannot be written in theirs: " + strings.Join(names, "; ") + "."
 }
 
 // build reads the month's calls out of ai_calls, where the tokenfuse-focus
@@ -223,10 +225,12 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 // Such a value is not rewritten. FOCUS 1.1 requires a string to keep its
 // provider's spelling, so the apostrophe CostCrew's own CSV downloads put in
 // front of a formula (internal/web/download.go, csvCell) would make another
-// agent, or another model, of it in Cloudability. Nor does it stop the drop:
-// one model of a catalogue that writes its names "@cf/..." would keep a whole
-// month of everybody else's spend away. Its rows are left out, and the tool
-// says which name, how many calls and how much money (contents.leftOut).
+// agent, or another model, of it in Cloudability. Its rows are left out, and
+// because the drop would then be smaller than the month it replaces, no drop is
+// written unless -allow-left-out was given (makeDrop). Either way the tool says
+// every such name, how many calls and how much money (contents.leftOut): one
+// model of a catalogue that writes its names "@cf/..." need not keep everybody
+// else's spend away, but that is for the operator to say.
 func unprintable(r row) string {
 	for _, f := range []struct {
 		label, v string

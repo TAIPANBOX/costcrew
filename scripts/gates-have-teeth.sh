@@ -8191,16 +8191,16 @@ run_case $'focus 1.5: a mark on every item of a list' \
 	$'^TestCSVCellNeutralisesByColumnKind$' \
 	$'why:' \
 	internal/plainname/plainname.go \
-	$'if broken && (' \
-	$'if false && broken && ('
+	$'if broken && ' \
+	$'if false && broken && '
 run_case $'focus 1.5: a list item after a semicolon is left without a mark' \
 	fail \
 	./internal/web \
 	$'^TestCSVCellNeutralisesByColumnKind$' \
 	$'a;- one' \
 	internal/plainname/plainname.go \
-	$'if broken && (' \
-	$'if (broken || true) && ('
+	$'if broken && ' \
+	$'if (broken || true) && '
 run_case $'focus 1.5: the mark goes before the blanks of a part' \
 	fail \
 	./internal/web \
@@ -8225,7 +8225,7 @@ run_case $'focus 1.5: the drop\'s own check passes a formula after a separator' 
 	tools/cloudability/focus.go \
 	$'plainname.CheckCell(c.id, v, textMaxBytes)' \
 	$'plainname.Check(c.id, v, textMaxBytes)'
-run_case $'focus 1.5: one name the drop cannot carry stops the month' \
+run_case $'focus 1.5: one name the drop cannot carry stops the month even when allowed' \
 	fail \
 	./tools/cloudability \
 	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
@@ -8241,6 +8241,30 @@ run_case $'focus 1.5: money left out of a drop is not named' \
 	tools/cloudability/main.go \
 	$'if len(c.left) > 0 {\n' \
 	$'if false && len(c.left) > 0 {\n'
+run_case $'focus 1.5: a month smaller than it is replaces the full one unasked' \
+	fail \
+	./tools/cloudability \
+	$'^TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed$' \
+	$'was not refused' \
+	tools/cloudability/main.go \
+	$'if len(c.left) > 0 && !cfg.allowLeftOut {' \
+	$'if false && len(c.left) > 0 && !cfg.allowLeftOut {'
+run_case $'focus 1.5: what an allowed drop leaves out is not on stderr' \
+	fail \
+	./tools/cloudability \
+	$'^TestAMonthWithRowsLeftOutIsWrittenOnlyWhenAllowed$' \
+	$'stderr: want' \
+	tools/cloudability/main.go \
+	$'fmt.Fprintf(stderr, "%s: %s\\n"' \
+	$'fmt.Fprintf(io.Discard, "%s: %s\\n"'
+run_case $'focus 1.5: a formula written as a list item gets no mark' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'cmd|' \
+	internal/plainname/plainname.go \
+	$' && !strings.ContainsAny(s, "(|!=@\\uff1d\\uff20")' \
+	$''
 run_case $'estimate: added to an agent\'s billed tokens' \
 	fail \
 	./internal/finops \

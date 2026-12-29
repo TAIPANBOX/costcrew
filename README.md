@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-2136-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2137-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -575,6 +575,7 @@ the way the ingress reads a bucket:
 | `-sub-dir A/B` | folders between the bucket's root and the vendor folder |
 | `-vendor NAME` | the vendor folder (default `TokenFuse`) |
 | `-prefix NAME` | the file prefix (default `costcrew`) |
+| `-allow-left-out` | write the drop even when rows are left out of it for a name FOCUS cannot carry (see below) |
 
 Each run writes the whole month so far into a new epoch folder, because the
 ingress reads the latest one; it never writes into a folder that exists or
@@ -584,10 +585,13 @@ its `Tags` carry `tokenfuse/agent`, `tokenfuse/unit`, `tokenfuse/model` and
 `tokenfuse/key_id`. A call exported twice is counted once, as on the console.
 Blocked calls cost nothing and are counted in `x_BlockedCalls`. If the reader
 refuses a row or cannot read a file, no folder is written and the tool says
-why (exit 1). A row whose agent, model, provider, unit or key would open as a
-spreadsheet formula (a model named `@cf/meta/...` is one) is left out, because
-FOCUS has a name keep its spelling: look for `LEFT OUT of the drop` in the
-output, which gives the calls and the exact money, name by name.
+why (exit 1). The same goes for a row whose agent, model, provider, unit or key
+would open as a spreadsheet formula (a model named `@cf/meta/...` is one): FOCUS
+has a name keep its spelling, so the row cannot be in the drop, and a drop
+replaces its month in Cloudability, so a smaller one would be a wrong figure.
+The refusal names every such value with its calls and exact money. With
+`-allow-left-out` the drop is written without those rows, and the same sentence
+(`LEFT OUT of the drop: ...`) is in the summary and on stderr.
 
 The tool makes no network call. Copying the folder to the bucket is a
 separate step, run after the tool has exited:
@@ -895,9 +899,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 2136 tests, 33 packages
+go test ./...                        # 2137 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 899 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 902 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```

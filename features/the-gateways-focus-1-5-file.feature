@@ -108,4 +108,4 @@ Feature: The gateway's FOCUS 1.5 file gives the same figures as its default expo
     Given a unit named with a semicolon and then an equals sign
     When a report is downloaded as CSV
     Then the part after the semicolon is text too
-    And a reason of several lines, or with a list in it, is as it was typed
+    And a reason of several lines, or with a plain list in it, is as it was typed
