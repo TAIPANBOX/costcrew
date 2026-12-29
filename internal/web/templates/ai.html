@@ -80,6 +80,30 @@
   </table>
   </div>
 </div>
+<div class="panel" id="cache">
+  <h2>Cache hit rate</h2>
+  <div class="body">
+    {{if .CacheRefused}}<p>No figure: {{.CacheRefused}}</p>
+    {{else}}
+    {{if .Cache.Calls}}<p><strong>{{.Cache.Share}} of input tokens</strong> were read from the model's cache this month. {{.Cache.Coverage}}</p>
+    <p class="note">Read tokens over all input tokens (uncached, cache reads and cache writes), of the calls the gateway did not refuse. A call with no input at all is in neither side.</p>
+    {{else if .Cache.NoData}}<p>No figure: none of the {{.Cache.NoData}} {{plural .Cache.NoData "call" "calls"}} with input this month carries cache counts. TokenFuse writes them from version 1.26.</p>
+    {{else}}<p>No figure: no call of this month has input.</p>{{end}}{{end}}
+  </div>
+  {{if .Cache.Rows}}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Agent</th><th>Model</th><th class="num">Cache hit rate</th><th class="num">Calls with counts</th><th class="num">Calls without</th></tr></thead>
+    <tbody>
+    {{range .Cache.Rows}}
+      <tr><td>{{.Agent}}</td><td><code>{{.Model}}</code></td><td class="num">{{if .Calls}}{{.Share}}{{else}}—{{end}}</td><td class="num">{{.Calls}}</td><td class="num">{{.NoData}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
+</div>
+
 <div class="panel" id="price-basis">
   <h2>Price basis</h2>
   <div class="body">

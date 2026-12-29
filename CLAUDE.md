@@ -186,6 +186,7 @@ What nothing holds yet is listed in `docs/invariants/without-a-gate.md`.
 - 119 What an export did not carry stays unknown, never a zero; an estimate never joins billed tokens; and a charge with no call of its own is money, not a call.
 - 120 The gateway's FOCUS 1.5 file is read call by call and gives the figures the default export gives: its rows are joined into calls, its cost is `EffectiveCost`, a call in both files is counted once, and a file of another shape is refused whole.
 - 121 The cost per outcome is counted by runs: what every run with an outcome cost, failed ones included, over the runs that succeeded; a range while any run has no outcome; and never a number with no success.
+- 122 The cache hit rate counts only the calls that carry cache data, and says how many do not; an outcome by model is not shown over fewer than 30 runs.
 
 ### Live model calls, the ceiling and what a run cost
 

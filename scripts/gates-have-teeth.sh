@@ -7737,6 +7737,119 @@ run_case $'refusals: the packet prints a wrapped total' \
 	internal/deliver/packet.go \
 	$'if errors.Is(err, finops.ErrTooLarge) {' \
 	$'if errors.Is(err, nil) {'
+# Invariant 122: the cache hit rate and the outcome by model.
+run_case $'cache: a call with no counts is read as zero cached' \
+	fail \
+	./internal/finops \
+	$'^TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns$' \
+	$'' \
+	internal/finops/cache.go \
+	$'if !read.Valid || !written.Valid {' \
+	$'if !read.Valid && written.Valid {'
+run_case $'cache: the calls with no counts are not said' \
+	fail \
+	./internal/finops \
+	$'^TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns$' \
+	$'' \
+	internal/finops/cache.go \
+	$'\t\t\ts.NoData++\n' \
+	$'\t\t\ts.NoData += 0\n'
+run_case $'cache: a call with output alone is uncovered' \
+	fail \
+	./internal/finops \
+	$'^TestACallWithOutputAloneIsInNeitherSideOfTheCacheShare$' \
+	$'' \
+	internal/finops/cache.go \
+	$'if in <= 0 && read.Int64 <= 0 && written.Int64 <= 0 {' \
+	$'if in < 0 {'
+run_case $'cache: a call read wholly from the cache is dropped' \
+	fail \
+	./internal/finops \
+	$'TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns|OutputAlone|EitherShape' \
+	$'' \
+	internal/finops/cache.go \
+	$'if in <= 0 && read.Int64 <= 0 && written.Int64 <= 0 {' \
+	$'if in <= 0 {'
+run_case $'cache: cache writes left out of the input' \
+	fail \
+	./internal/finops \
+	$'^TestCacheHitRateCountsOnlyCallsThatCarryCacheColumns$' \
+	$'' \
+	internal/finops/cache.go \
+	$'return c.Read + c.Written + c.Uncached }' \
+	$'return c.Read + c.Uncached }'
+run_case $'cache: token counts wrap' \
+	fail \
+	./internal/finops \
+	$'^TestAMonthOfTooManyTokensIsRefusedNeverWrapped$' \
+	$'' \
+	internal/finops/cache.go \
+	$'if n > math.MaxInt64-total {' \
+	$'if n > math.MaxInt64 {'
+run_case $'cache: a month with no counts reads as a figure' \
+	fail \
+	./internal/finops \
+	$'^TestAMonthWithNoCacheCountsRefusesTheCacheHitRate$' \
+	$'' \
+	internal/finops/cache.go \
+	$'\tcase s.Calls == 0:' \
+	$'\tcase s.Calls < 0:'
+run_case $'by model: a figure over too few runs' \
+	fail \
+	./internal/finops \
+	$'^TestOutcomeByModelRefusesUnderThirtyRuns$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$'const MinRunsPerModel = 30' \
+	$'const MinRunsPerModel = 29'
+run_case $'by model: a run that switched is counted under one model' \
+	fail \
+	./internal/finops \
+	$'^TestARunThatSwitchedModelsIsInNoModelsRow$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$' HAVING MIN(model)=MAX(model)' \
+	$''
+run_case $'by model: a run with no outcome is counted' \
+	fail \
+	./internal/finops \
+	$'^TestOutcomeByModelRefusesUnderThirtyRuns$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$'if !single || kind != Labelled {' \
+	$'if !single || kind != kind {'
+run_case $'by model: the estimate is in the cost' \
+	fail \
+	./internal/finops \
+	$'^TestOutcomeByModelKeepsTheFallbackEstimateApart$' \
+	$'' \
+	internal/finops/modeloutcomes.go \
+	$'sum.to(&t.Estimate, p.estimate)' \
+	$'sum.to(&t.Known, p.estimate)'
+run_case $'by model: every pair with too few runs is listed' \
+	fail \
+	./internal/web \
+	$'^TestTheModelTableShowsAFigureFromThirtyRunsAndEscapesTheFilesNames$' \
+	$'not listed' \
+	internal/finops/modeloutcomes.go \
+	$'if under > modelRowsUnderShown {' \
+	$'if under < 0 {'
+run_case $'by model: the page shows a figure under thirty runs' \
+	fail \
+	./internal/web \
+	$'^TestThePagesShowTheCacheHitRateOfThePublishedTrace$' \
+	$'fewer than 30' \
+	internal/web/templates/ai_runs.html \
+	$'{{if .Enough}}<td' \
+	$'{{if .Runs}}<td'
+run_case $'cache: /ai hides the coverage' \
+	fail \
+	./internal/web \
+	$'^TestThePagesShowTheCacheHitRateOfThePublishedTrace$' \
+	$'/ai does not say' \
+	internal/web/templates/ai.html \
+	$' {{.Cache.Coverage}}' \
+	$''
 run_case $'focus 1.5: the file is not told from the default export' \
 	fail \
 	./internal/connectors \

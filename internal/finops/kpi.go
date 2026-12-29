@@ -244,6 +244,11 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 				"nothing to compare an actual against. Accuracy against an unfrozen "+
 				"forecast is a number that improves whenever somebody edits the forecast."),
 	})
+	cache, err := cacheHitKPI(db, period)
+	if err != nil {
+		return nil, err
+	}
+	add(cache)
 	cpo, err := costPerOutcomeKPI(db, period)
 	if err != nil {
 		return nil, err

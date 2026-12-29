@@ -259,7 +259,16 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var warn finops.IdentityWarn
 	var pii finops.PIILetThrough
 	fromFeed := false
+	var cache finops.CacheShare
+	cacheRefused := ""
 	if real {
+		cache, err = finops.CacheHits(s.db, month)
+		if errors.Is(err, finops.ErrTooManyTokens) {
+			cacheRefused = err.Error()
+		} else if err != nil {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
 		if fromFeed, err = finops.HasOutcomeFeed(s.db, month); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
@@ -341,9 +350,11 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		ActionsNote     string
 		FromFeed        bool
 		BasisRefused    string
+		Cache           finops.CacheShare
+		CacheRefused    string
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
 		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
-		outcomes, outcomesRefused, table.ActionsNote(), fromFeed, basisRefused})
+		outcomes, outcomesRefused, table.ActionsNote(), fromFeed, basisRefused, cache, cacheRefused})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are
@@ -381,6 +392,16 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var models []finops.ModelOutcomeRow
+	modelsMore := 0
+	if real && outcomesRefused == "" {
+		all, err := finops.OutcomesByModel(s.db, month)
+		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
+		models, modelsMore = finops.ModelTable(all)
+	}
 	sum := finops.SummarizeRuns(runs)
 	var restCost, restFallback money.Micros
 	rest := 0
@@ -407,8 +428,10 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		Outcomes        finops.RunOutcomes
 		OutcomeRows     []finops.OutcomeRow
 		OutcomesRefused string
+		Models          []finops.ModelOutcomeRow
+		ModelsMore      int
 	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors, restFallback,
-		outcomes, outcomes.Table(), outcomesRefused})
+		outcomes, outcomes.Table(), outcomesRefused, models, modelsMore})
 }
 
 // thousands groups a large count so a reader can tell a million from ten.
