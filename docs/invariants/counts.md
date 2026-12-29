@@ -694,3 +694,5 @@ The gates in this repo are Go tests rather than shell scripts, so
 Read its header before adding a case: two of its properties exist because Go
 makes a silent pass easy, and one because a mutation that does not compile
 fails `go test` with the same exit code as a caught fault.
+
+A run by component (invariant 123) and targets with no number: 16 new test functions, 15 new teeth cases, 13 new scenarios. One new route, GET /ai/runs/{run}.
