@@ -8548,8 +8548,11 @@ run_case $'run cost: a call with no run id is a run' \
 	$'^TestADayWithCloudCostAndNoRunStaysUnallocated$' \
 	$'' \
 	internal/finops/runcost.go \
-	$'AND run_id <> \'\' AND' \
-	$'AND'
+	$'SELECT agent, run_id, ts FROM ai_calls' \
+	$'SELECT agent, COALESCE(run_id,\'\'), ts FROM ai_calls' \
+	internal/finops/runcost.go \
+	$'WHERE run_id IS NOT NULL AND run_id <> \'\' AND ' \
+	$'WHERE '
 run_case $'run cost: an allocation past 64 bits wraps' \
 	fail \
 	./internal/finops \
