@@ -5099,8 +5099,8 @@ run_case $'re-export: the credential column not written' \
 	$'TestTheKeyAndTheBlockReasonAreKeptWhenTheExportCarriesThem' \
 	$'the two honest calls with their key' \
 	internal/connectors/tokenfusefocus.go \
-	$'\t\t\trow.KeyID, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings); err != nil {' \
-	$'\t\t\tnil, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings); err != nil {'
+	$'\t\t\trow.KeyID, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings,' \
+	$'\t\t\tnil, row.BlockReason, row.IdentityReason, door, row.PriceBasis, row.PIIFindings,'
 run_case $'re-export: a refusal with client keys off reported as bad data' \
 	fail \
 	./internal/connectors \
@@ -5616,7 +5616,7 @@ run_case $'cloudability: a group of only blocked calls given a row' \
 	$'TestBlockedCallsAreCountedNotCharged' \
 	$'ConsumedQuantity is 0' \
 	tools/cloudability/drop.go \
-	$'\t\tif r.calls == 0 {' \
+	$'\t\tif r.calls == 0 && r.charges == 0 {' \
 	$'\t\tif false && r.calls == 0 {'
 run_case $'cloudability: a refused row let through into a drop' \
 	fail \
@@ -5786,8 +5786,8 @@ run_case $'runs: the last call\'s refusal ignored' \
 	$'TestARunSaysHowItEndedAsTheGatewaysRowsShow' \
 	$'stopped by the gateway: budget_exceeded' \
 	internal/finops/runs.go \
-	$'\t\tr.LastBlocked = blocked' \
-	$'\t\tr.LastBlocked = false && blocked'
+	$'r.LastReason = model, blocked, rc.Label()' \
+	$'r.LastReason = model, false, rc.Label()'
 run_case $'runs: listed by run id, not by spend' \
 	fail \
 	./internal/finops \
@@ -5893,7 +5893,7 @@ run_case $'doors: a run\'s doors not counted' \
 	$'TestARunThroughTwoDoorsNamesBoth' \
 	$'w2-b12-A\'s doors' \
 	internal/finops/runs.go \
-	$'\t\td.Calls++\n\t\td.Cost += spend' \
+	$'\t\td.Calls += call\n\t\td.Cost += spend' \
 	$'\t\td.Cost += spend'
 run_case $'doors: a row from before the column read as no door' \
 	fail \
@@ -5901,8 +5901,8 @@ run_case $'doors: a row from before the column read as no door' \
 	$'TestARowFromBeforeTheDoorColumnIsReadAsTheMainFolders' \
 	$'rows with no door read as' \
 	internal/finops/runs.go \
-	$'\trows, err := db.Query(`SELECT COALESCE(door,\'`+connectors.DoorMain+`\'), COUNT(*),' \
-	$'\trows, err := db.Query(`SELECT COALESCE(door,\'\'), COUNT(*),'
+	$'\trows, err := db.Query(`SELECT COALESCE(door,\'`+connectors.DoorMain+`\'), `+connectors.CallsSQL+`,' \
+	$'\trows, err := db.Query(`SELECT COALESCE(door,\'\'), `+connectors.CallsSQL+`,'
 run_case $'runs page: the door column dropped' \
 	fail \
 	./internal/web \
@@ -5953,8 +5953,8 @@ run_case $'price basis: the basis is not written' \
 	$'TestThePriceBasisIsKeptAndAFallbackIsLeftOutOfTheLedger' \
 	$'with price_basis "known", want 3' \
 	internal/connectors/tokenfusefocus.go \
-	$'row.IdentityReason, door, row.PriceBasis, row.PIIFindings); err != nil {' \
-	$'row.IdentityReason, door, nil, row.PIIFindings); err != nil {'
+	$'row.IdentityReason, door, row.PriceBasis, row.PIIFindings,' \
+	$'row.IdentityReason, door, nil, row.PIIFindings,'
 run_case $'price basis: a fallback estimate reaches the ledger' \
 	fail \
 	./internal/connectors \
@@ -5980,8 +5980,8 @@ run_case $'price basis: an older copy displaces the one with the basis' \
 	$'(price_basis IS NOT NULL) + `' \
 	$'0 + `' \
 	internal/connectors/tokenfusefocus.go \
-	$'`(pii_findings IS NOT NULL))`' \
-	$'`0)`'
+	$'`(pii_findings IS NOT NULL) + ' \
+	$'`0 + '
 run_case $'price basis: a fallback estimate in an agent\'s cost' \
 	fail \
 	./internal/finops \
@@ -6044,8 +6044,8 @@ run_case $'pii: the findings not written' \
 	$'TestThePIIFindingsAreKeptWhenTheExportCarriesThem' \
 	$'stored as not reporting it' \
 	internal/connectors/tokenfusefocus.go \
-	$'row.IdentityReason, door, row.PriceBasis, row.PIIFindings); err != nil {' \
-	$'row.IdentityReason, door, row.PriceBasis, nil); err != nil {'
+	$'row.IdentityReason, door, row.PriceBasis, row.PIIFindings,' \
+	$'row.IdentityReason, door, row.PriceBasis, nil,'
 run_case $'pii: a kind that is not a scanner word let in' \
 	fail \
 	./internal/connectors \
@@ -6068,8 +6068,8 @@ run_case $'pii: a run\'s findings not read' \
 	$'TestPersonalDataLetThroughIsCountedByKindAgentAndRun' \
 	$'run-p1\'s findings' \
 	internal/finops/runs.go \
-	$'\t\tif pii != "" {\n\t\t\tr.PIICalls++' \
-	$'\t\tif false && pii != "" {\n\t\t\tr.PIICalls++'
+	$'\t\tif pii != "" && isCall {' \
+	$'\t\tif false && pii != "" && isCall {'
 run_case $'ai page: the PII panel\'s agents dropped' \
 	fail \
 	./internal/web \
@@ -7032,6 +7032,235 @@ run_case $'meridian: a planted finding under its generated id' \
 	internal/anomaly/anomaly.go \
 	$'				ID:         idFor(k, f.Day),' \
 	$'				ID:         ID(k.Source, k.Team, k.Service, f.Day, RuleVersion),'
+
+# Invariant 119: an export's empty column stays unknown, a newer export is told
+# from an older one by a column every row fills, an estimate joins no billed
+# figure, and a charge with no call of its own is money and not a call.
+run_case $'step export: the newest file is not told from the one before it' \
+	fail \
+	./internal/connectors \
+	$'TestANewerExportIsKeptWhicheverFileIsReadLast' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'if _, ok := col["x_step"]; ok {\n\t\tsum.generation++' \
+	$'if _, ok := col["x_step"]; ok && false {\n\t\tsum.generation++' \
+	internal/connectors/tokenfusefocus.go \
+	$'+ (step IS NOT NULL))`' \
+	$')`'
+run_case $'step export: the generation counted on an estimate the row can lack' \
+	fail \
+	./internal/connectors \
+	$'TestANewerExportIsKeptWhicheverFileIsReadLast' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'+ (step IS NOT NULL))`' \
+	$'+ (tool_result_tokens_est IS NOT NULL))`'
+run_case $'step export: the generation counted on a cache count the row can lack' \
+	fail \
+	./internal/connectors \
+	$'TestANewerExportIsKeptWhicheverFileIsReadLast' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'+ (step IS NOT NULL))`' \
+	$'+ (cache_read_tokens IS NOT NULL))`'
+run_case $'step export: the file with reasoning_basis is not told from an older one' \
+	fail \
+	./internal/connectors \
+	$'TestANewerExportIsKeptWhicheverFileIsReadLast' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'if _, ok := col["x_reasoning_basis"]; ok {\n\t\tsum.generation++' \
+	$'if _, ok := col["x_reasoning_basis"]; ok && false {\n\t\tsum.generation++' \
+	internal/connectors/tokenfusefocus.go \
+	$'(reasoning_basis IS NOT NULL) + ' \
+	$''
+run_case $'step export: an empty count is read as zero' \
+	fail \
+	./internal/connectors \
+	$'TestAnExportWithCacheColumnsFillsThemAndOneWithoutLeavesThemNull' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'\tif v == "" {\n\t\treturn nil, nil\n\t}\n\tn, err' \
+	$'\tif v == "" {\n\t\tv = "0"\n\t}\n\tn, err'
+run_case $'step export: a row with no step is let in' \
+	fail \
+	./internal/connectors \
+	$'TestHostileStepCacheAndEstimateCellsAreRefusedByName' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'ok && row.Step == nil {' \
+	$'ok && false && row.Step == nil {'
+run_case $'step export: a cost_only word it does not know is read as a call' \
+	fail \
+	./internal/connectors \
+	$'TestHostileStepCacheAndEstimateCellsAreRefusedByName' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'\t\tdefault:\n\t\t\treturn fmt.Errorf("x_cost_only' \
+	$'\t\tcase v == "never":\n\t\t\treturn fmt.Errorf("x_cost_only'
+run_case $'step export: a file read again does not fill its rows' \
+	fail \
+	./internal/connectors \
+	$'TestTheSameFileReadAgainFillsWhatAnOlderConsoleLeftOut' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'step=excluded.step, ' \
+	$''
+run_case $'step export: an upgraded store gets no index by run' \
+	fail \
+	./internal/connectors \
+	$'TestALargeStoreIsUpgradedInPlace' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'CREATE INDEX IF NOT EXISTS ai_calls_run ON ai_calls(run_id, step)' \
+	$'SELECT 1'
+run_case $'step export: a column the later readers need is left out' \
+	fail \
+	./internal/connectors \
+	$'TestStartingTwiceAddsNoColumnTwice' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$', "out_microusd INTEGER"}' \
+	$'}'
+run_case $'charge: counted among the calls of the import\'s sentence' \
+	fail \
+	./internal/connectors \
+	$'TestACostOnlyRowIsMoneyAndNotACall' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'IdentityWarnedSQL+` AND `+CallSQL+`' \
+	$'IdentityWarnedSQL+`' \
+	internal/connectors/tokenfusefocus.go \
+	$'s.Warned += call' \
+	$'s.Warned++'
+run_case $'charge: a superseded charge counted as a superseded call' \
+	fail \
+	./internal/connectors \
+	$'TestACostOnlyRowIsMoneyAndNotACall' \
+	$'4 calls appeared in more than one export' \
+	internal/connectors/tokenfusefocus.go \
+	$'sum.Superseded--' \
+	$'sum.Superseded += 0'
+run_case $'charge: counted as a call against the AWS bill' \
+	fail \
+	./internal/connectors \
+	$'TestTheAWSReconciliationCountsNoCallForACharge' \
+	$'over 3 calls' \
+	internal/connectors/awscur.go \
+	$'r.GatewayCalls += isCall' \
+	$'r.GatewayCalls += isCall | 1'
+run_case $'charge: every counter reads it as a call' \
+	fail \
+	./internal/finops \
+	$'TestEveryCountOfCallsLeavesOutAChargeWithNoCall' \
+	$'a charge is not a call' \
+	internal/connectors/tokenfusefocus.go \
+	$'const CallSQL = `(COALESCE(cost_only,0) = 0)`' \
+	$'const CallSQL = `(COALESCE(cost_only,0) >= 0)`'
+run_case $'charge: an unknown cost_only is read as no call' \
+	fail \
+	./internal/finops \
+	$'TestTheModelCutAgreesWithTheAgentCut|TestCostPerOutcome|TestPersonalDataLetThroughIsCountedByKindAgentAndRun' \
+	$'' \
+	internal/connectors/tokenfusefocus.go \
+	$'const CallSQL = `(COALESCE(cost_only,0) = 0)`' \
+	$'const CallSQL = `(COALESCE(cost_only,1) = 0)`'
+run_case $'charge: counted as an agent\'s call' \
+	fail \
+	./internal/finops \
+	$'TestEveryCountOfCallsLeavesOutAChargeWithNoCall' \
+	$'agent agent://home.example/lab/caseworker: counts' \
+	internal/finops/ai.go \
+	$'SELECT agent, `+connectors.CallsSQL+`,\n\t\t\tCOALESCE(SUM(tokens_in' \
+	$'SELECT agent, COUNT(*),\n\t\t\tCOALESCE(SUM(tokens_in'
+run_case $'charge: counted as a run\'s call' \
+	fail \
+	./internal/finops \
+	$'TestEveryCountOfCallsLeavesOutAChargeWithNoCall' \
+	$'run run-s1: counts' \
+	internal/finops/runs.go \
+	$'r.Calls += call' \
+	$'r.Calls++'
+run_case $'charge: read as a run\'s last call' \
+	fail \
+	./internal/finops \
+	$'TestAChargeIsNotARunsLastCall' \
+	$'want it stopped on its one call' \
+	internal/finops/runs.go \
+	$'\t\tif isCall {\n\t\t\tr.LastModel' \
+	$'\t\tif isCall || true {\n\t\t\tr.LastModel'
+run_case $'charge: its repeated tag counted as an outcome' \
+	fail \
+	./internal/finops \
+	$'TestCostPerOutcomeKeepsAChargeAndCountsItsTagOnce' \
+	$'per outcome' \
+	internal/finops/ai.go \
+	$'AND outcome<>\'\' AND `+connectors.CallSQL+`\n\t\tGROUP BY agent`' \
+	$'AND outcome<>\'\'\n\t\tGROUP BY agent`'
+run_case $'charge: an agent that only paid one is left out of cost per outcome' \
+	fail \
+	./internal/finops \
+	$'TestCostPerOutcomeKeepsAChargeAndCountsItsTagOnce' \
+	$'a charge alone under its agent' \
+	internal/finops/ai.go \
+	$'return r.Calls > r.BlockedCalls || r.Cost != 0' \
+	$'return r.Calls > r.BlockedCalls'
+run_case $'charge: its money left out of spend' \
+	fail \
+	./internal/finops \
+	$'TestEveryCountOfCallsLeavesOutAChargeWithNoCall' \
+	$'the charge is money' \
+	internal/finops/ai.go \
+	$'` THEN 0 ELSE billed_microusd END),0)`' \
+	$'` OR NOT `+connectors.CallSQL+` THEN 0 ELSE billed_microusd END),0)`'
+run_case $'estimate: added to an agent\'s billed tokens' \
+	fail \
+	./internal/finops \
+	$'TestAToolResultEstimateReachesNoFigure' \
+	$'moved a figure' \
+	internal/finops/ai.go \
+	$'SELECT agent, `+connectors.CallsSQL+`,\n\t\t\tCOALESCE(SUM(tokens_in' \
+	$'SELECT agent, `+connectors.CallsSQL+`,\n\t\t\tCOALESCE(SUM(COALESCE(tool_result_tokens_est,0)+tokens_in'
+run_case $'charge: a drop row that holds only one is left out' \
+	fail \
+	./tools/cloudability \
+	$'TestAChargeWithNoCallIsInTheDropsMoneyAndNotInItsCalls' \
+	$'want 1' \
+	tools/cloudability/drop.go \
+	$'if r.calls == 0 && r.charges == 0 {' \
+	$'if r.calls == 0 {'
+run_case $'charge: counted as a call in the drop' \
+	fail \
+	./tools/cloudability \
+	$'TestAChargeWithNoCallIsInTheDropsMoneyAndNotInItsCalls' \
+	$'x_Calls' \
+	tools/cloudability/drop.go \
+	$'SUM(blocked=0 AND `+connectors.CallSQL+`)' \
+	$'SUM(blocked=0)'
+run_case $'charge: the AI page does not say what it is' \
+	fail \
+	./internal/web \
+	$'TestTheAIPageShowsAChargeWithNoCallAsSpendAndNotAsACall' \
+	$'the price basis panel does not contain' \
+	internal/web/templates/ai.html \
+	$'{{if .Basis.Charges}}' \
+	$'{{if false}}'
+run_case $'charge: the analyst\'s packet does not say what it is' \
+	fail \
+	./internal/deliver \
+	$'TestThePacketsNameAChargeWithNoCallAsSpendAndNotAsACall' \
+	$'charges with no call of their own' \
+	internal/deliver/packet.go \
+	$'if basis.Charges > 0 {' \
+	$'if basis.Charges > 1000 {'
+run_case $'charge pass: a reworded comment on the charge is not a fault' \
+	pass \
+	./internal/finops \
+	$'TestEveryCountOfCallsLeavesOutAChargeWithNoCall' \
+	$'' \
+	internal/finops/runs.go \
+	$'// A charge with no call of its own (a guardrail\'s) is the run\'s money' \
+	$'// A charge with no call of its own, such as a guardrail\'s, is the run\'s money'
 
 # The coverage-floor cases are not run_case mutations, take about a second,
 # and run once per teeth run: unsharded, or in shard 1.

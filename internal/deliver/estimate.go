@@ -101,10 +101,10 @@ func LoopsFor(engine string) int {
 // both directions: adding a tool turns that test red with the new figure
 // in its message, which is the moment to move the constant.
 const (
-	// @measured TestTheToolCatalogueBoundIsWhatTheRunnerActuallySends 2026-09-18
-	anthropicToolCatalogueBytes = 4190
-	// @measured TestTheToolCatalogueBoundIsWhatTheRunnerActuallySends 2026-09-18
-	openAIToolCatalogueBytes = 4538
+	// @measured TestTheToolCatalogueBoundIsWhatTheRunnerActuallySends 2026-12-29
+	anthropicToolCatalogueBytes = 4277
+	// @measured TestTheToolCatalogueBoundIsWhatTheRunnerActuallySends 2026-12-29
+	openAIToolCatalogueBytes = 4625
 )
 
 func ToolCatalogueTokens(engine string) int {

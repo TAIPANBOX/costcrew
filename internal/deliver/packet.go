@@ -1024,6 +1024,14 @@ func aiSpendSection(db *sql.DB) string {
 			basis.FallbackCalls, basis.FallbackCost)
 	}
 
+	// Invariant 119: a guardrail's charge is money in the total above and no
+	// call in the count beside it, so an analyst dividing one by the other is
+	// told what else the total holds.
+	if basis.Charges > 0 {
+		fmt.Fprintf(&b, "charges with no call of their own (a guardrail's): %d, %s, spend inside the total "+
+			"above and not calls\n", basis.Charges, basis.ChargesCost)
+	}
+
 	// Invariant 103: personal data the gateway's scanner found and let through,
 	// as kinds and counts only, desk-wide, so it stays under aggregates.
 	if pii.Calls > 0 {
@@ -1110,7 +1118,7 @@ func unitEconomicsSection(db *sql.DB) string {
 	var withOutcome []string
 	var noOutcome []string
 	for _, r := range byAgent {
-		if r.Calls-r.BlockedCalls == 0 {
+		if !r.Spent() {
 			continue // nothing spent; not a gap, nothing to divide either
 		}
 		if n := counts[r.Agent]; n > 0 {

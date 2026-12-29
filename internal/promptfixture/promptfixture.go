@@ -556,6 +556,9 @@ var Classes = map[string]Class{
 	"ai_calls.price_basis": Plain,
 	// Invariant 103: x_pii_findings, kinds and counts, never a value.
 	"ai_calls.pii_findings": Plain,
+	// Invariant 119: x_reasoning_basis, "reported" or "estimated", and
+	// x_price_mode, "standard" and its like: the gateway's own words.
+	"ai_calls.reasoning_basis": Plain, "ai_calls.price_mode": Plain,
 
 	"allocation_rules.source": ID, "allocation_rules.category": Plain,
 	"allocation_rules.method": Plain, "allocation_rules.note": Free,

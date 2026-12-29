@@ -3,6 +3,8 @@
 Moved from the "Gates" section of `CLAUDE.md` on 2026-12-28, word for word, newest first. "This block" below means the
 command list in `CLAUDE.md`, which carries the counts in force. A new entry goes on top.
 
+Invariant 119 (the export's step, cache, reasoning, price-mode and tool-result columns kept, unknown when empty; a newer export told by `x_step`; a charge with no call of its own is money and not a call) added 16 tests (`internal/connectors/tokenfusefocus_step_test.go`, 8; `internal/finops/charge_without_call_test.go`, 5; `internal/deliver/charge_without_call_test.go`, 1; `internal/web/charge_without_call_page_test.go`, 1; `tools/cloudability/charge_test.go`, 1), 27 `gates-have-teeth.sh` cases (26 `fail`, 1 `pass`) and nine existing cases retargeted at the lines this change rewrote, 11 scenarios (`features/a-charge-is-not-a-call.feature`, new), two fixtures (`internal/connectors/testdata/tokenfuse-focus-before-step-2026-12-29.csv` and `tokenfuse-focus-step-2026-12-29.csv`, synthetic) and no route: 2038 -> 2054 tests, 738 -> 765 cases, 746 -> 757 scenarios.
+
 Invariant 118 (the invariants moved into files of their own) added 1 test (`internal/manifest/invariants_indexed_test.go`)
 and 9 `gates-have-teeth.sh` cases (8 `fail`, 1 `pass`), no scenario and no route: 2037 -> 2038 tests, 729 -> 738 cases.
 

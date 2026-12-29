@@ -76,6 +76,7 @@
     {{if .Basis.FallbackCalls}}<p><strong>Fallback-priced: {{.Basis.FallbackCalls}} {{plural .Basis.FallbackCalls "call" "calls"}}, {{.Basis.FallbackCost}}</strong>, the gateway's estimate, not a bill, and not in this month's spend.</p>{{end}}
     {{if .Basis.UnreportedCalls}}<p class="note">Price basis not reported by this gateway version: {{.Basis.UnreportedCalls}} {{plural .Basis.UnreportedCalls "call" "calls"}} ({{.Basis.UnreportedCost}}) came from an export without the column, so whether {{if eq .Basis.UnreportedCalls 1}}it was{{else}}any of them was{{end}} priced at the fallback rate cannot be told. They are counted as spend, as they always were.</p>{{end}}
     {{if .Basis.UnstatedCalls}}<p class="note">{{.Basis.UnstatedCalls}} {{plural .Basis.UnstatedCalls "call" "calls"}} ({{.Basis.UnstatedCost}}) came from an export with the column and no basis on the row; counted as spend.</p>{{end}}
+    {{if .Basis.Charges}}<p class="note">Charges with no call of their own: {{.Basis.Charges}}, {{.Basis.ChargesCost}}. A guardrail's charge is one: it is counted as spend and not as a call.</p>{{end}}
   </div>
   {{if .Basis.Fallback}}
   <div class="scroll">
