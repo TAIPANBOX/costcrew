@@ -488,7 +488,7 @@ func readTokenFuseFocus(db *sql.DB, cfg map[string]string, opt ImportOptions) (*
 				return nil, err
 			}
 		}
-		local, ferr := processFocusFile(f, doorOf[f], ins, cins)
+		local, ferr := processFocusFile(f, doorOf[f], sum.refused, ins, cins)
 		if ferr != nil {
 			sum.FileRefusals = append(sum.FileRefusals,
 				fmt.Sprintf("%s: %v", filepath.Base(f), ferr))
@@ -719,9 +719,10 @@ func focusFolder(dir string) (files, skipped []string, err error) {
 // gzip that will not open, a byte stream the CSV parser cannot make sense
 // of) returns an error, and the caller rolls back this file's savepoint so
 // nothing it inserted survives either.
-func processFocusFile(path, door string, ins, cins *sql.Stmt) (*focusSummary, error) {
+func processFocusFile(path, door string, before *refusedCalls, ins, cins *sql.Stmt) (*focusSummary, error) {
 	sum := newFocusSummary()
 	sum.door = door
+	sum.refused.prior = before.prior
 
 	// focusFolder already passed over anything that is not a regular file;
 	// this asks again at the moment of reading, because the folder can change
@@ -847,7 +848,7 @@ func processFocusFile(path, door string, ins, cins *sql.Stmt) (*focusSummary, er
 
 		if len(rec) != nCols {
 			sum.refuse(fmt.Sprintf("%s row %d: %d field(s), header has %d",
-				filepath.Base(path), rowNo, len(rec), nCols), nil)
+				filepath.Base(path), rowNo, len(rec), nCols), nil, rowID(rec))
 			continue
 		}
 
@@ -864,7 +865,7 @@ func processFocusFile(path, door string, ins, cins *sql.Stmt) (*focusSummary, er
 		if focusField(rec, col, "ChargeCategory") == "Purchase" {
 			crow, flagged, err := parseCommitmentRow(rec, col)
 			if err != nil {
-				sum.refuse(fmt.Sprintf("%s row %d: %v", filepath.Base(path), rowNo, err), refusedCost(rec, col))
+				sum.refuse(fmt.Sprintf("%s row %d: %v", filepath.Base(path), rowNo, err), refusedCost(rec, col), rowID(rec))
 				continue
 			}
 			sum.acceptCommitment(flagged)
@@ -881,11 +882,11 @@ func processFocusFile(path, door string, ins, cins *sql.Stmt) (*focusSummary, er
 		row, err := parseFocusRow(rec, col)
 		var unfiled errUnfiledRefusal
 		if errors.As(err, &unfiled) {
-			sum.unfiled(unfiled.reason)
+			sum.unfiled(unfiled.reason, callID(rec, col))
 			continue
 		}
 		if err != nil {
-			sum.refuse(fmt.Sprintf("%s row %d: %v", filepath.Base(path), rowNo, err), refusedCost(rec, col))
+			sum.refuse(fmt.Sprintf("%s row %d: %v", filepath.Base(path), rowNo, err), refusedCost(rec, col), callID(rec, col))
 			continue
 		}
 		sum.accept(row)
@@ -1523,6 +1524,7 @@ type focusSummary struct {
 	// how many do not say it: money left out is named (invariant 120).
 	RefusedMicros   money.Micros
 	RefusedNoCost   int
+	refused         *refusedCalls
 	FileRefusals    []string
 	Agents          map[string]bool
 	Days            map[string]bool // this file's (or this whole import's) days touched
@@ -1589,7 +1591,7 @@ type focusSummary struct {
 }
 
 func newFocusSummary() *focusSummary {
-	return &focusSummary{Agents: map[string]bool{}, Days: map[string]bool{},
+	return &focusSummary{refused: newRefusedCalls(), Agents: map[string]bool{}, Days: map[string]bool{},
 		Unfiled: map[string]int{}, Doors: map[string]int{}, agentsCounted: -1}
 }
 
@@ -1626,7 +1628,13 @@ func (s *focusSummary) accept(row focusRow) {
 // refuse counts a refused row and names it while there is room. Every row
 // used to be named, so a file of a million bad rows built a sentence of a
 // million clauses in memory and rendered it onto the connector page.
-func (s *focusSummary) refuse(reason string, cost *money.Micros) {
+//
+// A call refused in two files is one refused call, as an accepted one is one
+// call: what it carries is said once (refusedCalls).
+func (s *focusSummary) refuse(reason string, cost *money.Micros, id refusedID) {
+	if s.refused.again(s.door, id) {
+		return
+	}
 	s.RefusedRows++
 	if cost == nil {
 		s.RefusedNoCost++
@@ -1672,6 +1680,9 @@ func (s *focusSummary) merge(o *focusSummary) {
 	} else {
 		s.RefusedNoCost += o.RefusedRows - o.RefusedNoCost
 	}
+	for k, n := range o.refused.change {
+		s.refused.prior[k] += n
+	}
 	s.Files15 += o.Files15
 	s.Rows15 += o.Rows15
 	s.Calls15 += o.Calls15
@@ -1696,7 +1707,81 @@ func (s *focusSummary) merge(o *focusSummary) {
 	}
 }
 
-func (s *focusSummary) unfiled(reason string) { s.Unfiled[reason]++ }
+func (s *focusSummary) unfiled(reason string, id refusedID) {
+	if !s.refused.again(s.door, id) {
+		s.Unfiled[reason]++
+	}
+}
+
+// refusedID is which call a refused row is: everything two exports of one trace
+// agree on, and apart from it the step, which an export from before x_step does
+// not say.
+type refusedID struct{ call, step string }
+
+// callID is the identity of a call the store would have kept: what callKeySQL
+// is made of, and the step beside it as supersede has it.
+func callID(rec []string, col map[string]int) refusedID {
+	at := func(n string) string { return strings.TrimSpace(focusField(rec, col, n)) }
+	if at("x_run_id")+at("ChargePeriodStart")+at("x_model") == "" {
+		return rowID(rec)
+	}
+	cost := at("BilledCost")
+	if m, err := money.ParseMicros(cost); err == nil {
+		cost = m.Exact()
+	}
+	return refusedID{strings.Join([]string{at("x_run_id"), at("ChargePeriodStart"), at("x_model"), at("x_tokens_in"),
+		at("x_tokens_out"), cost, strings.ToLower(at("x_blocked"))}, "\x00"), at("x_step")}
+}
+
+// rowID is a row that names no call, known again only by being the same row.
+func rowID(rec []string) refusedID { return refusedID{call: "row\x00" + strings.Join(rec, "\x00")} }
+
+// refusedCalls tells a refused call met again in another file from a new one,
+// by the rule accepted calls are kept by (supersede): rows of one file are
+// calls of their own however alike; between files, a call is the same when the
+// identity is and the steps agree or one of them is not known. So of two truly
+// different refused calls alike in all of it, step included, both are counted
+// when some file holds both, and one when no file does. The store has no row
+// for a refused call, so what was met is kept here, hashed: a file of a million
+// bad rows is a hundred megabytes of map at most, not its text.
+type refusedCalls struct {
+	prior  map[[16]byte]int // what the files before this one hold, by identity and step
+	local  map[[16]byte]int // what this file holds so far
+	change map[[16]byte]int // what this file does to prior, applied when it is kept (merge)
+}
+
+func newRefusedCalls() *refusedCalls {
+	return &refusedCalls{prior: map[[16]byte]int{}, local: map[[16]byte]int{}, change: map[[16]byte]int{}}
+}
+
+func (r *refusedCalls) again(door string, id refusedID) bool {
+	key := func(what string) [16]byte {
+		sum := sha256.Sum256([]byte(door + "\x00" + what + "\x00" + id.call))
+		return [16]byte(sum[:16])
+	}
+	all, unknown := key("all"), key("step unknown")
+	if id.step == "" {
+		r.local[unknown]++
+		if r.local[unknown] <= r.prior[all] {
+			return true
+		}
+		r.change[unknown]++
+		r.change[all]++
+		return false
+	}
+	step := key("step " + id.step)
+	r.local[step]++
+	if r.local[step] <= r.prior[step] {
+		return true
+	}
+	r.change[step]++
+	if r.prior[unknown]+r.change[unknown] > 0 {
+		r.change[unknown]-- // an earlier file held it without its step, which is known now
+		return true
+	}
+	r.change[all]++
+	return false
+}
 
 // recount reads, from the store, what these files now hold: the rows, the
 // distinct agents, the total and the span. Called only when a call sat in

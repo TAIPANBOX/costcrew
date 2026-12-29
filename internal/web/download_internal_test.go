@@ -43,7 +43,25 @@ func TestCSVCellNeutralisesByColumnKind(t *testing.T) {
 		{csvText, "a|-1", "a|'-1"},
 		{csvText, "a\t+1", "a\t'+1"},
 		{csvText, "a\n@x", "a\n'@x"},
-		{csvText, "a; =1", "a;' =1"},
+		// After a separator the mark stands before the formula, not before the
+		// blanks or the rest of the line break.
+		{csvText, "a; =1", "a; '=1"},
+		{csvText, "a\r\n=1", "a\r\n'=1"},
+		{csvText, "a\n\n-1", "a\n\n'-1"},
+		{csvText, "\r\n=1", "'\r\n'=1"},
+		// Text of several lines is text: a line break or a tab inside opens
+		// nothing, and neither does an empty line.
+		{csvText, "Line one\r\nLine two", "Line one\r\nLine two"},
+		{csvText, "one\n\ntwo\n", "one\n\ntwo\n"},
+		{csvText, "a\tb", "a\tb"},
+		{csvText, "a;\tb", "a;\tb"},
+		// A list in a reason stays a list. After a line break only; at the
+		// start of the cell, and after ; | and a tab, the cell itself begins.
+		{csvText, "why:\r\n- one\r\n  - two\n+ three", "why:\r\n- one\r\n  - two\n+ three"},
+		{csvText, "why:\n-1+2", "why:\n'-1+2"},
+		{csvText, "why:\n= 1", "why:\n'= 1"},
+		{csvText, "- one", "'- one"},
+		{csvText, "a;- one", "a;'- one"},
 		{csvText, "a;b|c", "a;b|c"},
 		{csvText, "a\xff;b", "a\xff;b"},
 		// Every character of a unit's own name stays.

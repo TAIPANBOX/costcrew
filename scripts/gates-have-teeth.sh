@@ -5630,21 +5630,21 @@ run_case $'cloudability: a formula cell through both checks' \
 	fail \
 	./tools/cloudability \
 	$'TestHostileInputMakesNoDrop' \
-	$'a drop was written from an agent that opens as a formula' \
+	$'a drop was written from nothing but an agent that opens as a formula' \
 	tools/cloudability/drop.go \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); reason != "" {' \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); false && reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); false && reason != "" {' \
 	tools/cloudability/focus.go \
-	$'\t\tif reason := plainname.Check(c.id, v, textMaxBytes); reason != "" {' \
-	$'\t\tif reason := plainname.Check(c.id, v, textMaxBytes); false && reason != "" {'
+	$'\t\tif reason := plainname.CheckCell(c.id, v, textMaxBytes); reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(c.id, v, textMaxBytes); false && reason != "" {'
 run_case $'cloudability: the export check alone removed, the validator still stops a formula' \
 	pass \
 	./tools/cloudability \
 	$'TestHostileInputMakesNoDrop' \
 	$'' \
 	tools/cloudability/drop.go \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); reason != "" {' \
-	$'\t\tif reason := plainname.Check(f.label, f.v, f.max); false && reason != "" {'
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); reason != "" {' \
+	$'\t\tif reason := plainname.CheckCell(f.label, f.v, f.max); false && reason != "" {'
 run_case $'cloudability: LoadTokenFuseFocus reports no refused rows' \
 	fail \
 	./internal/connectors \
@@ -8094,17 +8094,17 @@ run_case $'focus 1.5: a formula after a separator reaches a download' \
 	./internal/web \
 	$'^TestCSVCellNeutralisesByColumnKind$' \
 	$'csvCell(' \
-	internal/web/download.go \
-	$'starts = strings.IndexByte(";|\\t\\r\\n", v[i]) >= 0' \
-	$'starts = false'
+	internal/plainname/plainname.go \
+	$'case isSeparator(s[i-1]):' \
+	$'case false && isSeparator(s[i-1]):'
 run_case $'focus 1.5: a formula behind a blank reaches a download' \
 	fail \
 	./internal/web \
 	$'^TestCSVCellNeutralisesByColumnKind$' \
 	$'csvCell(' \
-	internal/web/download.go \
-	$'return r == \'"\' ||' \
-	$'return r == \'"\' && '
+	internal/plainname/plainname.go \
+	$'if r != \'"\' && ' \
+	$'if r != \'"\' || '
 run_case $'focus 1.5: the order missing columns are named in is not a fault' \
 	pass \
 	./internal/connectors \
@@ -8113,6 +8113,134 @@ run_case $'focus 1.5: the order missing columns are named in is not a fault' \
 	internal/connectors/tokenfusefocus15.go \
 	$'\tfor _, c := range ofTheRow {\n\t\tneed(c)\n\t}\n\tfor _, c := range fromCall {\n\t\tneed(c[1])\n\t}\n' \
 	$'\tfor _, c := range fromCall {\n\t\tneed(c[1])\n\t}\n\tfor _, c := range ofTheRow {\n\t\tneed(c)\n\t}\n'
+run_case $'focus 1.5: a call refused in two files is named twice' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'both shapes, import: want " 3 rows refused' \
+	internal/connectors/tokenfusefocus.go \
+	$'if s.refused.again(s.door, id) {' \
+	$'if false && s.refused.again(s.door, id) {'
+run_case $'focus 1.5: a call refused for its identity in two files is named twice' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'both shapes, import: want " 1 call the gateway refused' \
+	internal/connectors/tokenfusefocus.go \
+	$'if !s.refused.again(s.door, id) {' \
+	$'if !s.refused.again(s.door, id) || true {'
+run_case $'focus 1.5: two refused steps are one call' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'two refused steps are named as one' \
+	internal/connectors/tokenfusefocus.go \
+	$'if id.step == "" {' \
+	$'if true || id.step == "" {'
+run_case $'focus 1.5: a refused call whose step is learnt later is another call' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'an export from before the step, import' \
+	internal/connectors/tokenfusefocus.go \
+	$'if r.prior[unknown]+r.change[unknown] > 0 {' \
+	$'if false && r.prior[unknown]+r.change[unknown] > 0 {'
+run_case $'focus 1.5: two refused calls alike in one file are one' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'two calls alike in one file are not both named' \
+	internal/connectors/tokenfusefocus.go \
+	$'if r.local[step] <= r.prior[step] {' \
+	$'if r.prior[step]+r.change[step] > 0 {'
+run_case $'focus 1.5: a call refused at two doors is one' \
+	fail \
+	./internal/connectors \
+	$'^TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles$' \
+	$'refused at each of two doors' \
+	internal/connectors/tokenfusefocus.go \
+	$'[]byte(door + ' \
+	$'[]byte("" + '
+run_case $'focus 1.5: a file cut down with --columns is taken for an older one' \
+	fail \
+	./internal/connectors \
+	$'^TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason$' \
+	$'x_call_part, x_call_parts' \
+	internal/connectors/tokenfusefocus15.go \
+	$' && !has("x_cost_source") {' \
+	$' {'
+run_case $'focus 1.5: a mark is taken off a number' \
+	fail \
+	./internal/connectors \
+	$'^TestAMarkOnANumberIsNotTakenOff$' \
+	$'was read as a number' \
+	internal/connectors/tokenfusefocus15.go \
+	$'if numbers15[n] {' \
+	$'if false && numbers15[n] {'
+run_case $'focus 1.5: a line break inside a text gets a mark' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'Line one' \
+	internal/plainname/plainname.go \
+	$'if at < 0 {\n' \
+	$'if at < 0 {\n\t\t\t\tmark(i)\n'
+run_case $'focus 1.5: a mark on every item of a list' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'why:' \
+	internal/plainname/plainname.go \
+	$'if broken && (' \
+	$'if false && broken && ('
+run_case $'focus 1.5: a list item after a semicolon is left without a mark' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'a;- one' \
+	internal/plainname/plainname.go \
+	$'if broken && (' \
+	$'if (broken || true) && ('
+run_case $'focus 1.5: the mark goes before the blanks of a part' \
+	fail \
+	./internal/web \
+	$'^TestCSVCellNeutralisesByColumnKind$' \
+	$'a; =1' \
+	internal/plainname/plainname.go \
+	$'\t\t\tmark(at)\n' \
+	$'\t\t\tmark(i)\n'
+run_case $'focus 1.5: a formula after a separator reaches a Cloudability drop' \
+	fail \
+	./tools/cloudability \
+	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
+	$'want the one good row' \
+	internal/plainname/plainname.go \
+	$'if MarkFormulas(s) != s {' \
+	$'if false && MarkFormulas(s) != s {'
+run_case $'focus 1.5: the drop\'s own check passes a formula after a separator' \
+	fail \
+	./tools/cloudability \
+	$'^TestTheDropValidatorRefusesEachViolation$' \
+	$'after_a_separator' \
+	tools/cloudability/focus.go \
+	$'plainname.CheckCell(c.id, v, textMaxBytes)' \
+	$'plainname.Check(c.id, v, textMaxBytes)'
+run_case $'focus 1.5: one name the drop cannot carry stops the month' \
+	fail \
+	./tools/cloudability \
+	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
+	$'the tool refused to write a drop' \
+	tools/cloudability/drop.go \
+	$'\t\t\tl := byReason[reason]\n' \
+	$'\t\t\tif true {\n\t\t\t\treturn c, errors.New(reason)\n\t\t\t}\n\t\t\tl := byReason[reason]\n'
+run_case $'focus 1.5: money left out of a drop is not named' \
+	fail \
+	./tools/cloudability \
+	$'^TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth$' \
+	$'LEFT OUT of the drop' \
+	tools/cloudability/main.go \
+	$'if len(c.left) > 0 {\n' \
+	$'if false && len(c.left) > 0 {\n'
 run_case $'estimate: added to an agent\'s billed tokens' \
 	fail \
 	./internal/finops \

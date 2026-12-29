@@ -458,6 +458,7 @@ func TestTheDropValidatorRefusesEachViolation(t *testing.T) {
 		{"tags that are not JSON", "Tags", set("Tags", `team=payments`)},
 		{"a zero consumed quantity", "ConsumedQuantity", set("ConsumedQuantity", "0")},
 		{"a cell a spreadsheet runs", "ResourceId", set("ResourceId", "=HYPERLINK(\"http://x\")")},
+		{"a cell a spreadsheet runs after a separator", "x_Unit", set("x_Unit", "north;=south")},
 		{"a custom column with no x_ prefix", "AgentLabel", func(h []string, rows [][]string) ([]string, [][]string) {
 			h = append(append([]string{}, h...), "AgentLabel")
 			for r := range rows {
@@ -638,10 +639,10 @@ func TestHostileInputMakesNoDrop(t *testing.T) {
 			b.at = "2026-10-01T09:00:01.000Z"
 			writeExport(t, dir, "a.csv", true, a, b)
 		}, "overflow"},
-		{"an agent that opens as a formula", func(t *testing.T, dir string) {
+		{"nothing but an agent that opens as a formula", func(t *testing.T, dir string) {
 			c := ok
 			c.agent = `=HYPERLINK("http://evil.example","x")`
-			writeExport(t, dir, "a.csv", true, ok, c)
+			writeExport(t, dir, "a.csv", true, c)
 		}, "formula"},
 		{"a model that opens as a formula", func(t *testing.T, dir string) {
 			c := ok
@@ -711,6 +712,62 @@ func TestHostileInputMakesNoDrop(t *testing.T) {
 				t.Errorf("the refusal does not say %q:\n%s", c.says, r.stderr)
 			}
 		})
+	}
+}
+
+// A name FOCUS could carry only altered costs its own row and not the month,
+// and the tool says which name and how much money.
+func TestANameTheDropCannotCarryCostsItsRowAndNotTheMonth(t *testing.T) {
+	ok := call{at: "2026-10-01T09:00:00.000Z", agent: reconciler, unit: "payments", key: "recon-key", cost: "0.250000"}
+	with := func(edit func(*call)) call { c := ok; c.cost = "0.004100"; edit(&c); return c }
+	for name, c := range map[string]struct {
+		bad  call
+		says string
+	}{
+		"a model of a catalogue": {with(func(c *call) { c.model = "@cf/meta/llama-3.1-8b-instruct" }),
+			`x_model "@cf/meta/llama-3.1-8b-instruct" begins with "@"`},
+		"an agent that is a formula":               {with(func(c *call) { c.agent = "=1+1" }), `x_agent_id "=1+1" begins with "="`},
+		"a full-width formula":                     {with(func(c *call) { c.agent = "\uff1d1" }), "would open as a formula"},
+		"a formula after a separator in the unit":  {with(func(c *call) { c.unit = "north;=south" }), `x_unit "north;=south"`},
+		"a formula after a separator in the key":   {with(func(c *call) { c.key = "team|-1" }), `x_key_id "team|-1"`},
+		"a formula after a separator in the model": {with(func(c *call) { c.model = "a; +b" }), `x_model "a; +b"`},
+		"no provider":                              {with(func(c *call) { c.provider = "-" }), "names no ProviderName"},
+		"an agent past its bound":                  {with(func(c *call) { c.agent = strings.Repeat("a", 600) }), "byte limit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in, out := t.TempDir(), t.TempDir()
+			second := c.bad
+			second.at = "2026-10-02T09:00:00.000Z"
+			refused := c.bad
+			refused.cost, refused.blocked, refused.reason, refused.at = "0", true, "budget_exceeded", "2026-10-02T10:00:00.000Z"
+			writeExport(t, in, "a.csv", true, ok, c.bad, second, refused)
+			r := dropAt(t, in, out, at)
+			d := readDrop(t, out, at)
+			if len(d.rows) != 1 || d.rows[0]["BilledCost"] != "0.250000" {
+				t.Errorf("want the one good row at 0.250000, got %v", d.rows)
+			}
+			for _, w := range []string{"1 call, 0.250000 USD.", "LEFT OUT of the drop: 2 rows, 2 calls, 1 blocked, 0.008200 USD.", c.says} {
+				if !strings.Contains(r.stdout, w) {
+					t.Errorf("want %q in:\n%s", w, r.stdout)
+				}
+			}
+			if strings.Count(r.stdout, c.says) != 1 || strings.Contains(r.stdout, "blocked call") {
+				t.Errorf("the reason is said more than once, or a blocked call of a row that is not there is counted on it:\n%s", r.stdout)
+			}
+		})
+	}
+	// Nothing left out is not mentioned.
+	in, out := t.TempDir(), t.TempDir()
+	writeExport(t, in, "a.csv", true, ok)
+	if r := dropAt(t, in, out, at); strings.Contains(r.stdout, "LEFT OUT") {
+		t.Errorf("a whole month reads as one with rows left out:\n%s", r.stdout)
+	}
+	// The operator's own flags are held to the same rule, before anything is read.
+	for _, f := range []string{"-billing-account-id", "-billing-account-name"} {
+		r := runTool(t, at, append(baseFlags(in, t.TempDir()), f, "acme;=1")...)
+		if r.code == 0 || !strings.Contains(r.stderr, f) {
+			t.Errorf("%s with a formula after a separator: exit %d\n%s", f, r.code, r.stderr)
+		}
 	}
 }
 

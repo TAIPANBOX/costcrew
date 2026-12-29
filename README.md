@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-2133-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2136-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -438,7 +438,7 @@ openrouter engine, from `v0.3.0` onward; sign-in through an identity provider
 `-max-run-tokens`, with `-local-parallel` from `v0.5.0` onward. The `v0.2.0` image has neither
 `-gateway` nor `-behind-tls`: passing `-gateway` to that image exits with
 `flag provided but not defined`. The `costcrew-run` binary in `v0.2.0` already
-accepts its separate `-gateway` flag. Pin `ghcr.io/taipanbox/costcrew:v0.12.1`
+accepts its separate `-gateway` flag. Pin `ghcr.io/taipanbox/costcrew:v0.13.0`
 for the console flags and complete release assets.
 
 Inside the stack, `./up.sh --with-finops` from
@@ -582,10 +582,12 @@ behind a later one. A row is one UTC day, unit, agent, model and credential.
 Its costs are the gateway's exact sums in micro-dollars, never rounded, and
 its `Tags` carry `tokenfuse/agent`, `tokenfuse/unit`, `tokenfuse/model` and
 `tokenfuse/key_id`. A call exported twice is counted once, as on the console.
-Blocked calls cost nothing and are counted in `x_BlockedCalls`. A drop is all
-or nothing: if the reader refuses a row, cannot read a file, or meets a value
-that would open as a spreadsheet formula, no folder is written and the tool
-says why (exit 1).
+Blocked calls cost nothing and are counted in `x_BlockedCalls`. If the reader
+refuses a row or cannot read a file, no folder is written and the tool says
+why (exit 1). A row whose agent, model, provider, unit or key would open as a
+spreadsheet formula (a model named `@cf/meta/...` is one) is left out, because
+FOCUS has a name keep its spelling: look for `LEFT OUT of the drop` in the
+output, which gives the calls and the exact money, name by name.
 
 The tool makes no network call. Copying the folder to the bucket is a
 separate step, run after the tool has exited:
@@ -893,9 +895,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 2133 tests, 33 packages
+go test ./...                        # 2136 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 883 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 899 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```

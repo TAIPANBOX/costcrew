@@ -64,6 +64,12 @@ var fromCall = [][2]string{
 var onOneRow = []string{"x_tool_calls", "x_reasoning_tokens", "x_reasoning_basis",
 	"x_tool_result_tokens_est", "x_tool_result_new_tokens_est", "x_tool_result_count"}
 
+// numbers15 are the ones among fromCall and onOneRow that hold a number. The
+// gateway marks text cells only, so an apostrophe on one of these is no mark of
+// its and the value is refused as it stands.
+var numbers15 = map[string]bool{"x_step": true, "x_tool_calls": true, "x_reasoning_tokens": true,
+	"x_tool_result_tokens_est": true, "x_tool_result_new_tokens_est": true, "x_tool_result_count": true}
+
 // ofTheRow are the columns read on every row for that row alone.
 var ofTheRow = []string{"BilledCost", "EffectiveCost", "ChargeCategory", "ChargeClass", "ConsumedQuantity",
 	"ConsumedUnit", "SkuPriceDetails", "x_call_part", "x_call_parts", "x_cost_source"}
@@ -115,7 +121,7 @@ func checkHeader15(header []string, col map[string]int) error {
 		}
 	}
 	has := func(n string) bool { _, ok := col[n]; return ok }
-	if has("x_run_id") && !has("x_call_part") && !has("x_call_parts") {
+	if has("x_run_id") && !has("x_call_part") && !has("x_call_parts") && !has("x_cost_source") {
 		return errors.New("a FOCUS 1.5 export from before TokenFuse 1.38: it does not say which rows are one call, and " +
 			"its amounts stand in BilledCost. Export the same period again with TokenFuse 1.38 or later")
 	}
@@ -424,11 +430,17 @@ func (c *call15) finish(name string, col map[string]int, sum *focusSummary, ins 
 	}
 	rec := make([]string, len(joined))
 	set := func(n, v string) { rec[joined[n]] = v }
+	value := func(n, cell string) string {
+		if numbers15[n] {
+			return cell
+		}
+		return text15(cell)
+	}
 	for _, f := range fromCall {
-		set(f[0], text15(c.first[col[f[1]]]))
+		set(f[0], value(f[1], c.first[col[f[1]]]))
 	}
 	for _, n := range onOneRow {
-		set(n, text15(c.once[n]))
+		set(n, value(n, c.once[n]))
 	}
 	set("BilledCost", c.total.Exact())
 	set("x_tokens_in", strconv.FormatInt(int64(in), 10))
@@ -446,11 +458,12 @@ func (c *call15) finish(name string, col map[string]int, sum *focusSummary, ins 
 	row, err := parseFocusRow(rec, joined)
 	var unfiled errUnfiledRefusal
 	if errors.As(err, &unfiled) {
-		sum.unfiled(unfiled.reason)
+		sum.unfiled(unfiled.reason, callID(rec, joined))
 		return nil
 	}
 	if err != nil {
-		sum.refuse(fmt.Sprintf("%s row %d: %s", name, c.row, in15.Replace(err.Error())), refusedCost(rec, joined))
+		sum.refuse(fmt.Sprintf("%s row %d: %s", name, c.row, in15.Replace(err.Error())), refusedCost(rec, joined),
+			callID(rec, joined))
 		return nil
 	}
 	source := CostSourceLedger

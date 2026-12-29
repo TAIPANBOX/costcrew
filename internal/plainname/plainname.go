@@ -31,6 +31,11 @@ const UnitMaxBytes = 128
 // Whether an empty or padded name is allowed is the caller's to decide before
 // calling: a FOCUS row with no unit is a row nobody attributed, and a rule for
 // a unit must name one.
+//
+// It is the rule for a value read IN. A formula after a separator inside the
+// name is not refused here, because refusing it would leave the row's money
+// out; where the name goes OUT into a file a spreadsheet opens, MarkFormulas
+// marks it or CheckCell finds it.
 func Check(label, s string, max int) string {
 	if len(s) > max {
 		return fmt.Sprintf("%s is %d bytes, over the %d byte limit", label, len(s), max)
@@ -48,4 +53,88 @@ func Check(label, s string, max int) string {
 		return fmt.Sprintf("%s %q begins with %q, which a spreadsheet opens as a formula", label, s, s[:1])
 	}
 	return ""
+}
+
+// CheckCell is Check for a value written unaltered into a CSV cell: what Check
+// refuses, and anything MarkFormulas would have to mark.
+func CheckCell(label, s string, max int) string {
+	if reason := Check(label, s, max); reason != "" {
+		return reason
+	}
+	if MarkFormulas(s) != s {
+		return fmt.Sprintf("%s %q holds a part a spreadsheet would open as a formula", label, s)
+	}
+	return ""
+}
+
+// MarkFormulas puts an apostrophe, the mark that makes a cell text, wherever a
+// spreadsheet could begin to read s as a formula: at the start, and after each
+// character it may split a cell at when it does not split at commas (; | tab,
+// a line break). The rest of the value is kept byte for byte.
+//
+// At the start the mark goes first, before any blank, and a tab or a line break
+// that opens the cell counts as a formula (OWASP). After a separator it goes
+// right before the character the formula begins with: a line break or a tab
+// inside a text is only text, and two in a row are an empty line.
+//
+// A "- " or "+ " after a line break is left alone. It is a list, which people
+// write in a reason, and marking it shows an apostrophe on every item. A cell
+// with a line break in it is always written in quotes, so a spreadsheet reads
+// it as one cell and starts nothing at the break. Only a reader that ignores
+// the quotes begins a cell there; for that one = and @, and a sign that stands
+// against its value, are marked still. After ; or | there is no such exception:
+// a cell with only those is written without quotes, and a spreadsheet that
+// splits there does begin a new cell.
+func MarkFormulas(s string) string {
+	var b strings.Builder
+	from := 0
+	mark := func(at int) {
+		b.WriteString(s[from:at])
+		b.WriteByte('\'')
+		from = at
+	}
+	for i := 0; i < len(s); i++ {
+		switch {
+		case i == 0:
+			if isSeparator(s[0]) && s[0] != ';' && s[0] != '|' || opensAt(s, 0) >= 0 {
+				mark(0)
+			}
+		case isSeparator(s[i-1]):
+			at := opensAt(s, i)
+			if at < 0 {
+				continue
+			}
+			broken := s[i-1] == '\n' || s[i-1] == '\r'
+			if broken && (s[at] == '-' || s[at] == '+') && at+1 < len(s) && s[at+1] == ' ' {
+				continue
+			}
+			mark(at)
+		}
+	}
+	if from == 0 && b.Len() == 0 {
+		return s
+	}
+	b.WriteString(s[from:])
+	return b.String()
+}
+
+func isSeparator(c byte) bool { return strings.IndexByte(";|\t\r\n", c) >= 0 }
+
+// opensAt is where in s, read from i, a formula begins: the first character
+// that is seen, when it is one a formula begins with, the full-width forms
+// included; or -1. Blanks, invisible characters and a double quote are looked
+// past, because what a program strips differs, but not a separator, which
+// begins a part of its own.
+func opensAt(s string, i int) int {
+	for i < len(s) && !isSeparator(s[i]) {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if r != '"' && !unicode.IsSpace(r) && !unicode.IsControl(r) && !unicode.Is(unicode.Cf, r) {
+			if strings.ContainsRune("=+-@\uff1d\uff0b\uff0d\uff20", r) {
+				return i
+			}
+			return -1
+		}
+		i += n
+	}
+	return -1
 }

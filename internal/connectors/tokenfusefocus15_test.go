@@ -333,6 +333,8 @@ func TestA15FileOfAnotherShapeIsRefusedWholeWithTheReason(t *testing.T) {
 		"the older shape, before the call parts": {func(g *grid) {
 			g.drop("x_call_part", "x_call_parts", "x_cost_source", "x_step", "x_cost_only")
 		}, "TokenFuse 1.38"},
+		"the parts left out with --columns": {func(g *grid) { g.drop("x_call_part", "x_call_parts") },
+			"missing required column(s): x_call_part, x_call_parts. `tokenfuse focus-export --spec 1.5` without --columns"},
 		"both shapes in one header": {func(g *grid) { g.add("ProviderName", "AWS") }, "both shapes"},
 		"a column named twice":      {func(g *grid) { g.add("EffectiveCost", "9") }, "names EffectiveCost twice"},
 		"no price basis":            {func(g *grid) { g.drop("x_price_basis") }, "missing required column(s): x_price_basis"},
@@ -487,6 +489,103 @@ func TestACallRefusedInOneShapeIsRefusedInTheOther(t *testing.T) {
 	}
 	if rows, micros := totalMicros(t, db); rows != 18 || micros != 6_527_752-2_005_003 {
 		t.Errorf("%d calls and %d micro-dollars beside the refused one", rows, micros)
+	}
+}
+
+// The gateway marks text cells only, so an apostrophe on a number is not its.
+func TestAMarkOnANumberIsNotTakenOff(t *testing.T) {
+	for _, c := range []string{"x_step", "x_reasoning_tokens", "x_tool_calls", "x_tool_result_tokens_est",
+		"x_tool_result_new_tokens_est", "x_tool_result_count"} {
+		g := grid15(t, published15)
+		g.set(3, "x_tool_calls", "").set(4, "x_tool_calls", "")
+		g.set(3, c, "'1")
+		if c == "x_step" {
+			g.set(4, c, "'1")
+		}
+		msg, db := imported(t, folderOf(t, "a.csv", g.text()))
+		if rows, _ := totalMicros(t, db); rows != 18 || !strings.Contains(msg, "a.csv row 3: "+c+" \"'1\"") {
+			t.Errorf("%s with a mark was read as a number: %d calls\n%s", c, rows, msg)
+		}
+	}
+}
+
+// What the refused rows carry is said once however many files hold the call,
+// as an accepted call is counted once.
+func TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles(t *testing.T) {
+	window := func(path string, from, to int) string {
+		h, calls := callsOf(t, path)
+		recs := [][]string{h}
+		for _, c := range calls[from:to] {
+			recs = append(recs, c...)
+		}
+		return writeCSV(t, recs)
+	}
+	noStep := grid15(t, wideDefault)
+	noStep.drop("x_step", "x_cost_only", "x_price_mode", "x_tool_result_tokens_est", "x_tool_result_new_tokens_est", "x_tool_result_count")
+	def, f15, old := fileText(t, wideDefault), fileText(t, wide15), noStep.text()
+	once := []string{" 3 rows refused: ", " Refused rows carry 0.006600, which is in no figure here. 1 refused row gives no amount",
+		" 1 call the gateway refused (1 identity_mismatch)"}
+	for name, files := range map[string][]string{
+		"both shapes":                          {"a.csv", def, "b.csv", f15},
+		"both shapes, the other order":         {"a.csv", f15, "b.csv", def},
+		"overlapping windows, default":         {"a.csv", window(wideDefault, 0, 29), "b.csv", window(wideDefault, 16, 38)},
+		"overlapping windows, 1.5":             {"a.csv", window(wide15, 0, 28), "b.csv", window(wide15, 10, 38)},
+		"overlapping windows, one of each":     {"a.csv", window(wide15, 0, 28), "b.csv", window(wideDefault, 10, 38)},
+		"an export from before the step":       {"a.csv", old, "b.csv", def},
+		"an export from before the step, last": {"a.csv", def, "b.csv", old},
+		"three exports, that one between":      {"a.csv", f15, "b.csv", old, "c.csv", def},
+		"three exports, that one first":        {"a.csv", old, "b.csv", f15, "c.csv", def},
+	} {
+		dir := folderOf(t, files...)
+		msg, db := imported(t, dir)
+		dry, err := check(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, m := range map[string]string{"import": msg, "import again": mustImport(t, db), "check": strings.Replace(dry, "would be refused", "refused", 1)} {
+			for _, w := range once {
+				if !strings.Contains(m, w) {
+					t.Errorf("%s, %s: want %q in:\n%s", name, what, w, m)
+				}
+			}
+		}
+	}
+
+	// Alike in everything but in one file they are two calls, as two accepted
+	// ones are; the same file in the other shape adds none.
+	twice := func(path string) string {
+		h, calls := callsOf(t, path)
+		recs := [][]string{h}
+		for _, c := range append(calls, calls[26]) {
+			recs = append(recs, c...)
+		}
+		return writeCSV(t, recs)
+	}
+	msg, _ := imported(t, folderOf(t, "a.csv", def, "b.csv", twice(wide15), "c.csv", twice(wideDefault)))
+	if !strings.Contains(msg, " 4 rows refused: ") || !strings.Contains(msg, "carry 0.010700,") {
+		t.Errorf("two calls alike in one file are not both named:\n%s", msg)
+	}
+	// The step tells them apart wherever it is known.
+	other := grid15(t, wideDefault)
+	other.set(27, "x_step", "4")
+	msg, _ = imported(t, folderOf(t, "a.csv", def, "b.csv", other.text()))
+	if !strings.Contains(msg, " 4 rows refused: ") || !strings.Contains(msg, "carry 0.010700,") {
+		t.Errorf("two refused steps are named as one:\n%s", msg)
+	}
+	// Two doors are two gateways.
+	st := openFocusStore(t)
+	if err := Save(st.DB(), "tokenfuse-focus", map[string]string{"path": folderOf(t, "a.csv", def), OpenAIPathInput: folderOf(t, "a.csv", def)}); err != nil {
+		t.Fatal(err)
+	}
+	if msg = mustImport(t, st.DB()); !strings.Contains(msg, " 6 rows refused: ") || !strings.Contains(msg, "carry 0.013200,") {
+		t.Errorf("a call refused at each of two doors is named once:\n%s", msg)
+	}
+	// A broken row is one row in two copies of the file too, and a refused file
+	// has no say: what it named is still to be named by the next.
+	ragged := def + "1,2,3\n"
+	msg, _ = imported(t, folderOf(t, "a.csv", ragged, "b.csv", ragged+"\n4,5\n", "0.csv", f15+"x\n", "d.csv", f15))
+	if !strings.Contains(msg, " 5 rows refused: ") || !strings.Contains(msg, "carry 0.006600,") {
+		t.Errorf("broken rows are named by the copy:\n%s", msg)
 	}
 }
 

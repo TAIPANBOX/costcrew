@@ -146,11 +146,11 @@ func checkFlags(in, out, rootDir, subDir, vendor, prefix, month, accountID, acco
 		return c, fmt.Errorf("-billing-account-id is required, without padding: FOCUS 1.1 makes BillingAccountId " +
 			"mandatory and never null, and the gateway has no billing account of its own to give it")
 	}
-	if reason := plainname.Check("-billing-account-id", accountID, accountMaxBytes); reason != "" {
+	if reason := plainname.CheckCell("-billing-account-id", accountID, accountMaxBytes); reason != "" {
 		return c, fmt.Errorf("%s", reason)
 	}
 	if accountName != "" {
-		if reason := plainname.Check("-billing-account-name", accountName, accountMaxBytes); reason != "" {
+		if reason := plainname.CheckCell("-billing-account-name", accountName, accountMaxBytes); reason != "" {
 			return c, fmt.Errorf("%s", reason)
 		}
 	}
@@ -191,6 +191,10 @@ func makeDrop(cfg config, now time.Time, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if len(c.records) == 0 && len(c.left) > 0 {
+		return fmt.Errorf("no row of %s can be in the drop, and an empty one would replace the month in Cloudability "+
+			"with nothing. %s", cfg.month.Format("2006-01"), c.leftOut())
+	}
 	if len(c.records) == 0 {
 		return fmt.Errorf("there is no call in the folder that went through in %s to drop (%d outside it, %d blocked), "+
 			"and a drop holds the whole month, so an empty one would replace the month in Cloudability with nothing",
@@ -218,6 +222,9 @@ func makeDrop(cfg config, now time.Time, stdout io.Writer) error {
 	}
 	if c.outside > 0 {
 		fmt.Fprintf(stdout, " %d call%s outside %s left out.", c.outside, plural(c.outside), cfg.month.Format("2006-01"))
+	}
+	if len(c.left) > 0 {
+		fmt.Fprintf(stdout, "\n%s", c.leftOut())
 	}
 	fmt.Fprintf(stdout, "\nThe reader said: %s\n", load.Sentence)
 	fmt.Fprintf(stdout, "Sync %s to the bucket %s; Cloudability reads the latest epoch folder of each month.\n",

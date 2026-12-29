@@ -54,6 +54,57 @@ type contents struct {
 	outside        int64 // calls in the folder that settled in another month
 	blockedNoRow   int64 // blocked calls in groups that spent nothing
 	groupsNoRow    int64
+	left           []*leftOut // rows left out for a name in them, by the name
+}
+
+// leftOut is what one name the drop cannot carry left out of it.
+type leftOut struct {
+	reason                        string
+	rows, calls, charges, blocked int64
+	micros                        money.Micros
+}
+
+func (l *leftOut) add(o leftOut) error {
+	sum, ok := l.micros.Plus(o.micros)
+	if !ok {
+		return errors.New("the total left out of the month overflows 64 bits of micro-dollars")
+	}
+	l.micros = sum
+	l.rows, l.calls, l.charges, l.blocked = l.rows+o.rows, l.calls+o.calls, l.charges+o.charges, l.blocked+o.blocked
+	return nil
+}
+
+func (l leftOut) String() string {
+	s := fmt.Sprintf("%d row%s, %d call%s, ", l.rows, plural(l.rows), l.calls, plural(l.calls))
+	if l.charges > 0 {
+		s += fmt.Sprintf("%d charge%s with no call, ", l.charges, plural(l.charges))
+	}
+	if l.blocked > 0 {
+		s += fmt.Sprintf("%d blocked, ", l.blocked)
+	}
+	return s + microsDecimal(l.micros) + " USD"
+}
+
+const namesShown = 10
+
+// leftOut says what is in the folder and not in the drop, all of its money
+// first and then name by name.
+func (c contents) leftOut() string {
+	var all, rest leftOut
+	var names []string
+	for i, l := range c.left {
+		_ = all.add(*l) // build added the same amounts up without an overflow
+		if i < namesShown {
+			names = append(names, l.reason+" ("+l.String()+")")
+		} else {
+			_ = rest.add(*l)
+		}
+	}
+	if n := len(c.left) - namesShown; n > 0 {
+		names = append(names, fmt.Sprintf("%d more name%s (%s)", n, plural(int64(n)), rest))
+	}
+	return "LEFT OUT of the drop: " + all.String() + ". Cloudability will show the month without them, because FOCUS 1.1 " +
+		"has a name keep its spelling and these cannot be written in theirs: " + strings.Join(names, "; ") + "."
 }
 
 // build reads the month's calls out of ai_calls, where the tokenfuse-focus
@@ -109,12 +160,27 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 
 	periodStart := month.Format(instantLayout)
 	periodEnd := month.AddDate(0, 1, 0).Format(instantLayout)
+	byReason := map[string]*leftOut{}
+	var left leftOut
 	for rows.Next() {
 		var r row
 		var micros int64
 		if err := rows.Scan(&r.day, &r.unit, &r.agent, &r.model, &r.key, &r.provider, &micros,
 			&r.tokensIn, &r.tokensOut, &r.calls, &r.blocked, &r.estimate, &r.charges); err != nil {
 			return c, err
+		}
+		if reason := unprintable(r); reason != "" && r.calls+r.charges > 0 {
+			l := byReason[reason]
+			if l == nil {
+				l = &leftOut{reason: reason}
+				byReason[reason] = l
+				c.left = append(c.left, l)
+			}
+			o := leftOut{rows: 1, calls: r.calls, charges: r.charges, blocked: r.blocked, micros: money.Micros(micros)}
+			if err := errors.Join(l.add(o), left.add(o)); err != nil {
+				return c, err
+			}
+			continue
 		}
 		c.calls += r.calls
 		c.blocked += r.blocked
@@ -130,9 +196,6 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 			c.blockedNoRow += r.blocked
 			c.groupsNoRow++
 			continue
-		}
-		if err := printable(r); err != nil {
-			return c, err
 		}
 		day, err := time.Parse(dayLayout, r.day)
 		if err != nil {
@@ -151,32 +214,39 @@ func build(db *sql.DB, month time.Time, accountID, accountName string) (contents
 	return c, rows.Err()
 }
 
-// printable holds the values the export carries into a printed cell to the
-// rule this console holds every printed name to (plainname.Check): bounded,
-// valid text, no control, format or separator character, and not beginning
-// with = + - or @. A value that breaks it stops the drop rather than being
-// rewritten: FOCUS 1.1 requires a string to keep its provider's spelling, so
-// the apostrophe CostCrew's own CSV downloads put in front of such a cell
-// (internal/web/download.go, csvCell) would change the agent's id in
-// Cloudability. Stopping keeps both: no cell a spreadsheet runs, and no id
-// that is not the gateway's.
-func printable(r row) error {
+// unprintable is why a row cannot be in the drop, or "". It holds the values
+// the export carries into a cell of their own to the rule this console holds
+// every printed name to (plainname.CheckCell): bounded, valid text, no control,
+// format or separator character, and nothing a spreadsheet would open as a
+// formula, at the start or after a character it may split the cell at.
+//
+// Such a value is not rewritten. FOCUS 1.1 requires a string to keep its
+// provider's spelling, so the apostrophe CostCrew's own CSV downloads put in
+// front of a formula (internal/web/download.go, csvCell) would make another
+// agent, or another model, of it in Cloudability. Nor does it stop the drop:
+// one model of a catalogue that writes its names "@cf/..." would keep a whole
+// month of everybody else's spend away. Its rows are left out, and the tool
+// says which name, how many calls and how much money (contents.leftOut).
+func unprintable(r row) string {
 	for _, f := range []struct {
 		label, v string
 		max      int
+		empty    bool
 	}{
-		{"x_agent_id", r.agent, agentMaxBytes},
-		{"x_model", r.model, modelMaxBytes},
-		{"ProviderName", r.provider, providerMaxBytes},
+		{"x_agent_id", r.agent, agentMaxBytes, false},
+		{"x_model", r.model, modelMaxBytes, false},
+		{"ProviderName", r.provider, providerMaxBytes, false},
+		{"x_unit", r.unit, textMaxBytes, true},
+		{"x_key_id", r.key, textMaxBytes, true},
 	} {
-		if f.v == "" {
-			return fmt.Errorf("a call on %s names no %s, which a FOCUS row cannot leave empty", r.day, f.label)
+		if f.v == "" && !f.empty {
+			return "a call names no " + f.label + ", which a FOCUS row cannot leave empty"
 		}
-		if reason := plainname.Check(f.label, f.v, f.max); reason != "" {
-			return errors.New(reason)
+		if reason := plainname.CheckCell(f.label, f.v, f.max); reason != "" {
+			return reason
 		}
 	}
-	return nil
+	return ""
 }
 
 // microsDecimal writes a non-negative amount of micro-dollars as a decimal

@@ -62,6 +62,13 @@ Feature: The gateway's FOCUS 1.5 file gives the same figures as its default expo
     Then the call is refused by its row and column
     And the import says how much money that leaves out
 
+  # @test:TestTheMoneyOfARefusedCallIsSaidOnceAcrossFiles
+  Scenario: A refused call in two files is named once
+    Given a refused call that is in both shapes of the export, or in two windows of one
+    When the folder is imported
+    Then the call and its money are said once
+    And two calls refused alike in one file are still two
+
   # @test:TestNoBillReaderTakesTheGateways15File
   Scenario: The gateway's file is not taken for a provider's bill
     Given the gateway's FOCUS 1.5 file in a cloud provider's folder
@@ -74,6 +81,12 @@ Feature: The gateway's FOCUS 1.5 file gives the same figures as its default expo
     Given a model or a run whose name begins like a formula
     When the FOCUS 1.5 file is imported
     Then the name is kept without the mark the file carries
+
+  # @test:TestAMarkOnANumberIsNotTakenOff
+  Scenario: A mark on a number is not the gateway's
+    Given a FOCUS 1.5 file whose step or token estimate begins with an apostrophe
+    When it is imported
+    Then that call is refused by its column
 
   # @test:TestTheImportSaysWhichCostA15FileCarries
   # @test:TestACheckOfBothShapesSaysThatItsTotalHoldsACallTwice
@@ -95,3 +108,4 @@ Feature: The gateway's FOCUS 1.5 file gives the same figures as its default expo
     Given a unit named with a semicolon and then an equals sign
     When a report is downloaded as CSV
     Then the part after the semicolon is text too
+    And a reason of several lines, or with a list in it, is as it was typed
