@@ -48,12 +48,15 @@ package connectors
 //	ChargeClass  null, or "Correction" (the only non-null value 1.2 allows)
 //	InvoiceId    carried to charges.invoice_id, as the gateway reader does
 //	Tags         a JSON object (the 1.2 Key-Value Format); the team comes
-//	             from one key of it, named by the team_tag setting
+//	             from one key of it, named by the team_tag setting, and the
+//	             agent from the key agent_tag names (invariant 123)
+//	ResourceId, SkuMeter, ConsumedQuantity, ConsumedUnit
+//	             kept for the run page; SkuMeter also picks the component
 //	x_Tags       Google's BigQuery FOCUS view calls its tags x_Tags and makes
 //	             them a repeated {Key, Value} record, which a flattened CSV
 //	             carries as a JSON list; read as a fallback when Tags is absent
 //
-// Everything else in the file (EffectiveCost, ResourceId, RegionId, the
+// Everything else in the file (EffectiveCost, RegionId, the
 // pricing and commitment columns, AWS's x_ columns) is read by the CSV parser
 // and ignored by this reader.
 //
@@ -114,6 +117,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -167,6 +172,9 @@ const (
 	cloudMaxTagsBytes    = 64 << 10 // the Tags cell
 	cloudMaxCostBytes    = 64
 	cloudMaxTeamBytes    = 128
+	cloudMaxAgentBytes   = 256
+	cloudMaxResource     = 2048
+	cloudMaxMapEntries   = 64
 	cloudMaxFiles        = 50_000
 	cloudMaxSubAccounts  = 10_000 // distinct ids tracked for the sentence
 	cloudRefusalsShown   = 20
@@ -226,6 +234,8 @@ type cloudConfig struct {
 	maxFileMB            int64
 	maxUnpackedMB        int64
 	teamKeys             []string
+	agentKeys            []string
+	components           []componentRule
 	providers            map[string]bool // lower-cased
 	providerList         string
 	minuteTimes          bool
@@ -283,6 +293,12 @@ func parseCloudConfig(spec cloudSpec, cfg map[string]string) (cloudConfig, error
 	if c.teamKeys, err = settingList(cfg, "team_tag", []string{"team"}); err != nil {
 		return c, err
 	}
+	if c.agentKeys, err = settingList(cfg, "agent_tag", []string{"agent"}); err != nil {
+		return c, err
+	}
+	if c.components, err = parseComponentMap(cfg["component_map"]); err != nil {
+		return c, err
+	}
 	names, err := settingList(cfg, "provider_names", spec.providers)
 	if err != nil {
 		return c, err
@@ -294,6 +310,83 @@ func parseCloudConfig(spec cloudSpec, cfg map[string]string) (cloudConfig, error
 	c.providerList = strings.Join(names, ", ")
 	c.minuteTimes, c.invoiceAlt = spec.minuteTimes, spec.invoiceAlt
 	return c, nil
+}
+
+// componentRule maps the rows of one service, and optionally of one meter of
+// it, to a component of a run (invariant 123).
+type componentRule struct {
+	component, service, meter string
+}
+
+// CloudComponents are the run components a cloud bill row can be mapped to. A
+// model is not one: the gateway measured that money.
+var CloudComponents = []string{"compute", "memory", "storage", "tools"}
+
+// parseComponentMap reads "component=ServiceName[|SkuMeter]; ...". A name ends
+// in * to match what it begins with, both are compared without case, and the
+// first rule that matches a row decides it. A setting that cannot be read
+// refuses the import, as every limit does.
+func parseComponentMap(raw string) ([]componentRule, error) {
+	var out []componentRule
+	for _, part := range strings.Split(raw, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		bad := func(why string) error {
+			return fmt.Errorf("component_map: %q %s; write component=ServiceName or component=ServiceName|SkuMeter, "+
+				"separated by ;", truncateForMessage(part), why)
+		}
+		component, match, ok := strings.Cut(part, "=")
+		component = strings.ToLower(strings.TrimSpace(component))
+		if !ok {
+			return nil, bad("has no =")
+		}
+		if !slices.Contains(CloudComponents, component) {
+			return nil, bad("names no component (" + strings.Join(CloudComponents, ", ") + ")")
+		}
+		service, meter, hasMeter := strings.Cut(match, "|")
+		service, meter = strings.TrimSpace(service), strings.TrimSpace(meter)
+		if service == "" || service == "*" || (hasMeter && meter == "") {
+			return nil, bad("names no service or no meter")
+		}
+		if len(service) > cloudMaxFieldBytes || len(meter) > cloudMaxFieldBytes {
+			return nil, bad("is too long")
+		}
+		if len(out) >= cloudMaxMapEntries {
+			return nil, fmt.Errorf("component_map has more than %d entries", cloudMaxMapEntries)
+		}
+		out = append(out, componentRule{component, service, meter})
+	}
+	return out, nil
+}
+
+// matches is one name of a rule against one cell.
+func matches(pattern, value string) bool {
+	if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
+		return len(value) >= len(prefix) && strings.EqualFold(value[:len(prefix)], prefix)
+	}
+	return strings.EqualFold(pattern, value)
+}
+
+func componentOf(rules []componentRule, service, meter string) string {
+	for _, r := range rules {
+		if matches(r.service, service) && (r.meter == "" || matches(r.meter, meter)) {
+			return r.component
+		}
+	}
+	return ""
+}
+
+var quantityRe = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
+
+// optionalText is a cell this reader keeps when it is plain text within max and
+// drops otherwise: an optional column never costs a row its money.
+func optionalText(v string, max int) string {
+	if len(v) > max || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return v
 }
 
 // ------------------------------------------------------------------- reading
@@ -352,13 +445,17 @@ func readCloudFocus(spec cloudSpec, db *sql.DB, cfg map[string]string, opt Impor
 		}
 		ins, err := tx.Prepare(`INSERT INTO cloud_focus_rows
 			(connector, file_sha256, row_no, path, day, service, team, category,
-			 charge_class, billed_microusd, invoice_id, sub_account_id)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+			 charge_class, billed_microusd, invoice_id, sub_account_id,
+			 resource_id, agent, sku_meter, consumed_quantity, consumed_unit, component)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(connector, file_sha256, row_no) DO UPDATE SET
 			  path=excluded.path, day=excluded.day, service=excluded.service,
 			  team=excluded.team, category=excluded.category,
 			  charge_class=excluded.charge_class, billed_microusd=excluded.billed_microusd,
-			  invoice_id=excluded.invoice_id, sub_account_id=excluded.sub_account_id`)
+			  invoice_id=excluded.invoice_id, sub_account_id=excluded.sub_account_id,
+			  resource_id=excluded.resource_id, agent=excluded.agent, sku_meter=excluded.sku_meter,
+			  consumed_quantity=excluded.consumed_quantity, consumed_unit=excluded.consumed_unit,
+			  component=excluded.component`)
 		if err != nil {
 			return "", err
 		}
@@ -786,7 +883,9 @@ func processCloudFile(spec cloudSpec, conf cloudConfig, f cloudFile, sha string,
 		}
 		if _, err := w.ins.Exec(w.connector, sha, rowNo, f.rel, row.Day, row.Service,
 			nullIfEmpty(row.Team), row.Category, nullIfEmpty(row.Class), int64(row.Micros),
-			nullIfEmpty(row.Invoice), nullIfEmpty(row.SubAccount)); err != nil {
+			nullIfEmpty(row.Invoice), nullIfEmpty(row.SubAccount), nullIfEmpty(row.ResourceID),
+			nullIfEmpty(row.Agent), nullIfEmpty(row.SkuMeter), nullIfEmpty(row.Quantity),
+			nullIfEmpty(row.Unit), nullIfEmpty(row.Component)); err != nil {
 			return nil, nil, fmt.Errorf("row %d: writing to cloud_focus_rows: %w", rowNo, err)
 		}
 	}
@@ -827,6 +926,8 @@ type cloudRow struct {
 	Micros                       money.Micros
 	TeamFound, TagUnusable       bool
 	Multiday                     bool
+
+	ResourceID, Agent, SkuMeter, Quantity, Unit, Component string
 }
 
 func fieldTooLong(name, v string) error {
@@ -925,7 +1026,21 @@ func parseCloudRow(conf cloudConfig, rec []string, col map[string]int, tagCol in
 			return row, err
 		}
 		row.Team, row.TeamFound, row.TagUnusable = team, found, unusable
+		// The cell parsed for the team; an agent value that cannot be used is
+		// no agent, never a lost row.
+		agent, _, _, err := tagValue(rec[tagCol], conf.agentKeys, cloudMaxAgentBytes)
+		if err != nil {
+			return row, err
+		}
+		row.Agent = agent
 	}
+	row.ResourceID = optionalText(field("ResourceId"), cloudMaxResource)
+	row.SkuMeter = optionalText(field("SkuMeter"), cloudMaxFieldBytes)
+	row.Unit = optionalText(field("ConsumedUnit"), cloudMaxTeamBytes)
+	if q := field("ConsumedQuantity"); len(q) <= cloudMaxCostBytes && quantityRe.MatchString(q) {
+		row.Quantity = q
+	}
+	row.Component = componentOf(conf.components, row.Service, row.SkuMeter)
 	return row, nil
 }
 
@@ -1023,6 +1138,11 @@ func expandExponent(mant string, exp int) (string, bool) {
 // cost. Keys are tried in the order the team_tag setting lists them, exact
 // first, then ignoring case.
 func teamFromTags(raw string, keys []string) (team string, found, unusable bool, err error) {
+	return tagValue(raw, keys, cloudMaxTeamBytes)
+}
+
+// tagValue is teamFromTags' rule with the byte limit of the value asked for.
+func tagValue(raw string, keys []string, limit int) (value string, found, unusable bool, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "null" {
 		return "", false, false, nil
@@ -1082,7 +1202,7 @@ func teamFromTags(raw string, keys []string) (team string, found, unusable bool,
 		if v == "" {
 			continue
 		}
-		if len(v) > cloudMaxTeamBytes || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		if len(v) > limit || strings.IndexFunc(v, unicode.IsControl) >= 0 {
 			return "", false, true, nil
 		}
 		return v, true, false, nil
@@ -1109,6 +1229,8 @@ type cloudSummary struct {
 	ByCategory   map[string]money.Micros
 	Tagged       int
 	TagUnusable  int
+	Mapped       int // rows component_map gives a component
+	MappedAgent  int // of them, those carrying an agent tag
 	Negative     int
 	Multiday     int
 	Corrections  int
@@ -1168,6 +1290,12 @@ func (s *cloudSummary) accept(r cloudRow) error {
 	if r.TagUnusable {
 		s.TagUnusable++
 	}
+	if r.Component != "" {
+		s.Mapped++
+		if r.Agent != "" {
+			s.MappedAgent++
+		}
+	}
 	if r.Micros < 0 {
 		s.Negative++
 	}
@@ -1211,6 +1339,8 @@ func (s *cloudSummary) merge(o *cloudSummary) {
 		s.ByCategory[c] += m
 	}
 	s.Tagged += o.Tagged
+	s.Mapped += o.Mapped
+	s.MappedAgent += o.MappedAgent
 	s.TagUnusable += o.TagUnusable
 	s.Negative += o.Negative
 	s.Multiday += o.Multiday
@@ -1249,6 +1379,10 @@ func (s *cloudSummary) Sentence(dryRun bool) string {
 	if s.Rows > 0 {
 		fmt.Fprintf(&b, " %d of %d row%s carry the team tag (%s); %d have none and land in the shared pot.",
 			s.Tagged, s.Rows, plural(s.Rows), strings.Join(s.conf.teamKeys, ", "), s.Rows-s.Tagged)
+	}
+	if len(s.conf.components) > 0 {
+		fmt.Fprintf(&b, " %d row%s map to a run component (component_map), %d of them with an agent tag (%s); "+
+			"only those are divided among runs.", s.Mapped, plural(s.Mapped), s.MappedAgent, strings.Join(s.conf.agentKeys, ", "))
 	}
 	if n := s.TagUnusable; n > 0 {
 		fmt.Fprintf(&b, " %d team tag value%s too long or not text, left out.", n, plural(n))

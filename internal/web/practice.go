@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/TAIPANBOX/costcrew/internal/anomaly"
@@ -23,6 +24,7 @@ var (
 	tplSaaS        = page("saas.html")
 	tplAI          = page("ai.html")
 	tplAIRuns      = page("ai_runs.html")
+	tplAIRun       = page("ai_run.html")
 )
 
 func (s *Server) kpis(w http.ResponseWriter, r *http.Request) {
@@ -403,6 +405,11 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		models, modelsMore = finops.ModelTable(all)
 	}
 	sum := finops.SummarizeRuns(runs)
+	outside, outsideRest, outsideRefused, err := s.outsideRuns()
+	if err != nil {
+		http.Error(w, "store unavailable", http.StatusInternalServerError)
+		return
+	}
 	var restCost, restFallback money.Micros
 	rest := 0
 	if len(runs) > runsShown {
@@ -430,8 +437,12 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		OutcomesRefused string
 		Models          []finops.ModelOutcomeRow
 		ModelsMore      int
+
+		Outside        []finops.CloudLine
+		OutsideRest    int
+		OutsideRefused bool
 	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors, restFallback,
-		outcomes, outcomes.Table(), outcomesRefused, models, modelsMore})
+		outcomes, outcomes.Table(), outcomesRefused, models, modelsMore, outside, outsideRest, outsideRefused})
 }
 
 // thousands groups a large count so a reader can tell a million from ten.
@@ -562,4 +573,84 @@ func (s *Server) exportResultsHTML(w http.ResponseWriter, r *http.Request) {
 	// for header syntax: setDisposition quotes it (download.go, invariant 78).
 	setDisposition(w, "attachment", "costcrew-results-"+p+".html")
 	_, _ = buf.WriteTo(w)
+}
+
+// outsideRunsShown is how many rows of the cloud bill that no run holds a page
+// lists, newest first.
+const outsideRunsShown = 100
+
+// outsideRuns is the cloud bill's agent money on days with no run. refused is
+// true when it cannot be added up (invariant 99), and the page says so.
+func (s *Server) outsideRuns() (lines []finops.CloudLine, rest int, refused bool, err error) {
+	split, err := finops.AllocateCloud(s.db)
+	if errors.Is(err, finops.ErrTooLarge) {
+		return nil, 0, true, nil
+	}
+	if err != nil {
+		return nil, 0, false, err
+	}
+	lines = split.Unallocated
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Day > lines[j].Day })
+	if len(lines) > outsideRunsShown {
+		rest, lines = len(lines)-outsideRunsShown, lines[:outsideRunsShown]
+	}
+	return lines, rest, false, nil
+}
+
+// componentRow is one model component as the run page prints it.
+type componentRow struct{ Name, Tokens, Cost, Fallback string }
+
+// aiRun is one run by component (invariant 123).
+func (s *Server) aiRun(w http.ResponseWriter, r *http.Request) {
+	if s.guard(w, r) == nil {
+		return
+	}
+	run, found, err := finops.RunBreakdown(s.db, r.PathValue("run"))
+	if errors.Is(err, finops.ErrTooLarge) {
+		http.Error(w, "this run's amounts are too large to add up in 64 bits", http.StatusUnprocessableEntity)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store unavailable", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	var rows []componentRow
+	for _, c := range run.Components {
+		if c.Cost == 0 && c.Fallback == 0 && c.Tokens == 0 {
+			continue
+		}
+		row := componentRow{Name: c.Name, Tokens: "", Cost: c.Cost.Exact(), Fallback: ""}
+		if c.HasTokens() && c.Key != "unsplit" {
+			row.Tokens = thousands(c.Tokens)
+		}
+		if c.Fallback != 0 {
+			row.Fallback = c.Fallback.Exact()
+		}
+		rows = append(rows, row)
+	}
+	count := func(n *int64) string {
+		if n == nil {
+			return "unknown"
+		}
+		return thousands(*n)
+	}
+	tools := struct{ Tokens, New, Resent, Results, Cost string }{
+		Tokens: count(run.Tools.Tokens), New: count(run.Tools.New), Resent: count(run.Tools.Resent),
+		Results: count(run.Tools.Results),
+	}
+	if run.Tools.Cost != nil {
+		tools.Cost = money.Micros(*run.Tools.Cost).String()
+	}
+	unsplit := run.Component("unsplit")
+	s.render(w, tplAIRun, struct {
+		shell
+		Run        finops.RunCost
+		Components []componentRow
+		Tools      struct{ Tokens, New, Resent, Results, Cost string }
+		Unsplit    bool
+	}{s.shellFor(r, "Run", "ai"), run, rows, tools, unsplit.Cost != 0 || unsplit.Fallback != 0})
 }

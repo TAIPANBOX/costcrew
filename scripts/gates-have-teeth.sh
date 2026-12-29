@@ -8482,6 +8482,123 @@ run_case $'charge pass: a reworded comment on the charge is not a fault' \
 	internal/finops/runs.go \
 	$'// A charge with no call of its own (a guardrail\'s) is the run\'s money' \
 	$'// A charge with no call of its own, such as a guardrail\'s, is the run\'s money'
+# ------------------------------------------- a run by component (invariant 123)
+run_case $'run cost: the split is by the number of calls, not by time' \
+	fail \
+	./internal/finops \
+	$'^TestComputeForAnAgentDayIsSplitAcrossItsRunsAndSumsExactly$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if at.Before(list[n-1].first) {' \
+	$'list[n-1].last = list[n-1].last.Add(time.Second)\n\t\t\tif at.Before(list[n-1].first) {' \
+	internal/finops/runcost.go \
+	$'if at.After(list[n-1].last) {' \
+	$'if at.After(list[n-1].last) && false {'
+run_case $'run cost: the remainder is lost' \
+	fail \
+	./internal/finops \
+	$'^TestComputeForAnAgentDayIsSplitAcrossItsRunsAndSumsExactly$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'out[0] += sign * int64(abs-given)' \
+	$'out[0] += sign * int64(abs-given) * 0'
+run_case $'run cost: the remainder goes to the shortest run' \
+	fail \
+	./internal/finops \
+	$'^TestComputeForAnAgentDayIsSplitAcrossItsRunsAndSumsExactly$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'out[0] += sign * int64(abs-given)' \
+	$'out[len(out)-1] += sign * int64(abs-given)'
+run_case $'run cost: a run keeps its time from outside the day' \
+	fail \
+	./internal/finops \
+	$'^TestARunAcrossMidnightAndARunOfOneCallAreSplitByTheirDaysOwnTime$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if from.Before(day) {' \
+	$'if from.Before(day) && false {'
+run_case $'run cost: a run of one call weighs nothing' \
+	fail \
+	./internal/finops \
+	$'^TestARunAcrossMidnightAndARunOfOneCallAreSplitByTheirDaysOwnTime$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if ms < 1000 {' \
+	$'if ms < 0 {'
+run_case $'run cost: a fee and a tax are divided among runs' \
+	fail \
+	./internal/finops \
+	$'^TestTwoRowsOfOneDayAddUpCreditsComeOffAndAReImportChangesNothing$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'`(\'Usage\',\'Credit\',\'Adjustment\')`' \
+	$'`(\'Usage\',\'Credit\',\'Adjustment\',\'Purchase\',\'Tax\')`'
+run_case $'run cost: a row with no agent tag is allocated' \
+	fail \
+	./internal/finops \
+	$'^TestAnUnmappedOrUntaggedRowIsInNoRunAndATagSpelledDifferentlyIsItsOwn$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'SELECT agent, day, component, billed_microusd FROM cloud_focus_rows\n\t\tWHERE agent IS NOT NULL AND' \
+	$'SELECT COALESCE(agent,\'\'), day, component, billed_microusd FROM cloud_focus_rows\n\t\tWHERE'
+run_case $'run cost: a call with no run id is a run' \
+	fail \
+	./internal/finops \
+	$'^TestADayWithCloudCostAndNoRunStaysUnallocated$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'AND run_id <> \'\' AND' \
+	$'AND'
+run_case $'run cost: an allocation past 64 bits wraps' \
+	fail \
+	./internal/finops \
+	$'^TestAnAllocationTooLargeToAddUpIsRefused$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if !ok || sum == math.MinInt64 {' \
+	$'if !ok && sum == math.MinInt64 {'
+run_case $'run cost: the estimate is added to the measured total' \
+	fail \
+	./internal/finops \
+	$'^TestAnEstimateIsNeverInsideTheMeasuredTotal$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'sum.to(&out.Estimated, money.Micros(billed))' \
+	$'sum.to(&out.Estimated, money.Micros(billed))\n\t\t\tsum.to(&out.Measured, money.Micros(billed))'
+run_case $'run cost: the estimate is added to the figure with the allocated' \
+	fail \
+	./internal/finops \
+	$'^TestAnEstimateIsNeverInsideTheMeasuredTotal$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'out.WithAllocated = out.Measured\n' \
+	$'out.WithAllocated = out.Measured + out.Estimated\n'
+run_case $'run cost: money by kind is taken from a row that has none' \
+	fail \
+	./internal/finops \
+	$'^TestARunFromTheDefaultExportShowsItsTokensAndLeavesItsMoneyUnsplit$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'split := inM.Valid && outM.Valid &&' \
+	$'split := true ||'
+run_case $'run cost: the agent is read from the team tag' \
+	fail \
+	./internal/finops \
+	$'^TestAnUnmappedOrUntaggedRowIsInNoRunAndATagSpelledDifferentlyIsItsOwn$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'agent, _, _, err := tagValue(rec[tagCol], conf.agentKeys, cloudMaxAgentBytes)' \
+	$'agent, _, _, err := tagValue(rec[tagCol], conf.teamKeys, cloudMaxAgentBytes)'
+run_case $'run cost: a meter is not looked at' \
+	fail \
+	./internal/finops \
+	$'^TestAnUnmappedOrUntaggedRowIsInNoRunAndATagSpelledDifferentlyIsItsOwn$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'(r.meter == "" || matches(r.meter, meter))' \
+	$'(true || matches(r.meter, meter))'
+
 
 # The coverage-floor cases are not run_case mutations, take about a second,
 # and run once per teeth run: unsharded, or in shard 1.

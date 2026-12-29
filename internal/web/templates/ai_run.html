@@ -1,0 +1,60 @@
+{{define "content"}}
+<header class="page">
+  <h1>Run</h1>
+  <p><code>{{.Run.RunID}}</code></p>
+  <p class="note">{{range $i, $a := .Run.Agents}}{{if $i}}, {{end}}{{$a}}{{end}}, {{.Run.First}} to {{.Run.Last}}: {{.Run.Calls}} {{plural .Run.Calls "call" "calls"}}, {{.Run.BlockedCalls}} blocked, {{.Run.GuardrailCharges}} guardrail {{plural .Run.GuardrailCharges "charge" "charges"}}{{if .Run.Models}}, on {{range $i, $m := .Run.Models}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}{{end}}. The whole run, in every month it has rows in.</p>
+  <p><a href="/ai/runs">All runs</a></p>
+</header>
+
+<div class="tiles">
+  <div class="tile"><div class="k">Measured by the gateway</div><div class="v">{{.Run.Measured.Exact}}</div><div class="s">model calls and guardrail charges{{if .Run.Estimated}}; {{.Run.Estimated.Exact}} more is priced at the fallback rate, an estimate, and is not in it{{end}}</div></div>
+  <div class="tile"><div class="k">Measured plus allocated</div><div class="v">{{.Run.WithAllocated.Exact}}</div><div class="s">{{if .Run.Allocated}}{{.Run.Measured.Exact}} measured by the gateway and {{.Run.AllocatedTotal.Exact}} of the cloud bill allocated by duration{{else}}nothing of a cloud bill is allocated to this run, so it is the measured figure{{end}}. No estimate is in it.</div></div>
+</div>
+
+<div class="panel" id="model">
+  <h2>Model cost by component</h2>
+  <div class="body">
+    {{if not .Run.HasKindMoney}}<p class="note">Money by kind of token is only in the gateway's FOCUS 1.5 file (<code>tokenfuse focus-export --spec 1.5</code>). This run's rows carry tokens by kind and one amount for each call, shown as not split.</p>
+    {{else if .Unsplit}}<p class="note">Some of this run's calls were read from a file without money by kind of token, and their amount is shown as not split.</p>{{end}}
+  </div>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Component</th><th class="num">Tokens</th><th class="num">Measured</th><th class="num">Fallback-priced estimate</th></tr></thead>
+    <tbody>
+    {{range .Components}}<tr><td>{{.Name}}</td><td class="num">{{.Tokens}}</td><td class="num">{{.Cost}}</td><td class="num">{{.Fallback}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  </div>
+</div>
+
+<div class="panel" id="tools">
+  <h2>Tool results (estimate)</h2>
+  <div class="body">
+    {{if .Run.Tools.Tokens}}
+    <p>About <strong>{{.Tools.Tokens}}</strong> input tokens were tool results: {{.Tools.New}} sent for the first time and {{.Tools.Resent}} sent again, results counted: {{.Tools.Results}}. Coverage: {{.Run.Tools.MeasuredCalls}} of {{.Run.Tools.SentCalls}} sent calls carry an estimate.</p>
+    {{if .Run.Tools.Cost}}<p>Their share of the input cost, an estimate: <strong>{{.Tools.Cost}}</strong>, over {{.Run.Tools.PricedCalls}} of those calls. It is already inside the input components above and is added to no total.</p>
+    {{else}}<p class="note">Their cost is not known: it is a share of a call's input money, and no measured call has any to share (a call with no token counts, or a file without money by kind of token, which only the gateway's FOCUS 1.5 file carries).</p>{{end}}
+    {{else}}<p class="note">Not measured: no call of this run carries an estimate of its tool results (the gateway setting <code>TOKENFUSE_TOOL_RESULT_TOKENS=estimate</code>). Unknown is not zero.</p>{{end}}
+  </div>
+</div>
+
+<div class="panel" id="cloud">
+  <h2>Compute, memory, storage and tools from the cloud bill</h2>
+  <div class="body">
+    {{if .Run.Allocated}}<p class="note">A bill has one amount for an agent, a day and a component, and no run. Each is divided among the agent's runs of that day by how long each ran (first to last call, at least a second), in whole micro-dollars, with the remainder to the longest run. These figures are allocated by duration, not measured.</p>
+    {{else if not .Run.Mapped}}<p>No cloud bill row has a component. Set <code>component_map</code> (and <code>agent_tag</code>, if the tag that names the agent is not <code>agent</code>) on the <a href="/connectors/aws-data-exports">AWS Data Exports</a>, <a href="/connectors/gcp-billing-export">GCP</a> or <a href="/connectors/azure-focus">Azure</a> connector, then import the files again.</p>
+    {{else}}<p>No cloud bill money is allocated to this run: no row names its agents on its days. The agent tag's value must be the agent id the gateway records, spelled the same way.</p>{{end}}
+  </div>
+  {{if .Run.Allocated}}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Component</th><th class="num">Allocated by duration</th><th>Day</th><th>Agent</th></tr></thead>
+    <tbody>
+    {{range .Run.Allocated}}<tr><td>{{.Name}}</td><td class="num">{{.Amount.Exact}}</td><td>{{.Day}}</td><td>{{.Agent}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  </div>
+  {{end}}
+  {{if .Run.Unrun}}<div class="body"><p class="note">Not allocated, days of these agents with no run: {{range $i, $l := .Run.Unrun}}{{if $i}}; {{end}}{{$l.Day}} {{$l.Name}} {{$l.Amount}} ({{$l.Agent}}){{end}}.</p></div>{{end}}
+</div>
+{{end}}

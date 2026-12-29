@@ -13,6 +13,7 @@ package finops
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -108,6 +109,9 @@ type RunRow struct {
 
 // CrossedDoors is true when the run's calls came through more than one door.
 func (r RunRow) CrossedDoors() bool { return len(r.Doors) > 1 }
+
+// Href is the run's page. The id is the gateway's text, escaped as one segment.
+func (r RunRow) Href() string { return "/ai/runs/" + url.PathEscape(r.RunID) }
 
 // Switched is true when the run called more than one model.
 func (r RunRow) Switched() bool { return len(r.Models) > 1 }
