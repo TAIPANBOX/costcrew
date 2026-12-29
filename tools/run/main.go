@@ -22,6 +22,7 @@ import (
 	"os"
 	"sort"
 
+	"github.com/TAIPANBOX/costcrew/internal/connectors"
 	"github.com/TAIPANBOX/costcrew/internal/crew"
 	"github.com/TAIPANBOX/costcrew/internal/deliver"
 	"github.com/TAIPANBOX/costcrew/internal/engines"
@@ -238,6 +239,13 @@ func run(dir, ceiling string, maxTok, sprint int, live, supervise, due bool, onl
 	}
 	defer st.Close()
 	db := st.DB()
+	// This binary may be the first one started after an upgrade, before the
+	// console has brought the store up to date. Without the columns every read
+	// of the AI desk fails, and the packet below would lack the desk's month
+	// and say nothing of it (invariant 119).
+	if err := connectors.EnsureFocusSchema(db); err != nil {
+		return fmt.Errorf("ensuring the FOCUS reader's schema: %w", err)
+	}
 
 	// charges_query's own connection: opened here, once, alongside the
 	// read-write one, rather than inside the spending path -- the same

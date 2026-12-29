@@ -29,12 +29,13 @@ const (
 	exportStep       = "testdata/tokenfuse-focus-step-2026-12-29.csv"
 )
 
-// addedColumns is every column this step adds to ai_calls, the four a reader
+// addedColumns is every column this step adds to ai_calls, the five a reader
 // of the --spec 1.5 file fills included, so no later step alters the table.
 var addedColumns = []string{
 	"step", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens", "reasoning_tokens",
 	"reasoning_basis", "cost_only", "price_mode", "tool_result_tokens_est", "tool_result_new_tokens_est",
-	"tool_result_count", "in_microusd", "cache_read_microusd", "cache_write_microusd", "out_microusd",
+	"tool_result_count", "in_microusd", "cache_read_microusd", "cache_write_microusd",
+	"cache_write_1h_microusd", "out_microusd",
 }
 
 // rowsOf reads columns of every ai_calls row in the trace's order, a NULL as
@@ -218,7 +219,7 @@ func TestACostOnlyRowIsMoneyAndNotACall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{wantWarn, want, "4 calls appeared in more than one export"} {
+	for _, w := range []string{wantWarn, want, "4 calls appeared in more than one export of the same trace and were counted once; the copy kept is the one from the newer export, told by the columns it carries, or the one read last when they do not tell."} {
 		if !strings.Contains(msg, w) {
 			t.Errorf("after two overlapping exports: want %q in:\n%s", w, msg)
 		}
@@ -484,5 +485,32 @@ func TestTheAWSReconciliationCountsNoCallForACharge(t *testing.T) {
 	if a := awsRow(t, rec, agentA, "amazon.nova-2-lite-v1:0"); a.GatewayMicros != 1080 || a.GatewayCalls != 2 {
 		t.Errorf("runner-a with a guardrail charge of 30 micros: %d micros over %d calls, want 1080 over the same 2",
 			a.GatewayMicros, a.GatewayCalls)
+	}
+}
+
+// A charge the gateway priced at its fallback rate is an estimate kept out of
+// spend, so the sentence neither calls it spend nor leaves its money unsaid.
+func TestAFallbackPricedChargeIsNamedAndNotCalledSpend(t *testing.T) {
+	recs := readCSV(t, exportStep)
+	for i, h := range recs[0] {
+		if h != "x_price_basis" {
+			continue
+		}
+		for _, r := range recs[1:] {
+			if strings.Contains(strings.Join(r, ","), "Amazon Bedrock Guardrails") {
+				r[i] = "fallback"
+			}
+		}
+	}
+	dir := t.TempDir()
+	writeFocusFile(t, dir, "focus.csv", writeCSV(t, recs))
+	st := openFocusStore(t)
+	configureFocus(t, st.DB(), dir)
+	msg := mustImport(t, st.DB())
+	if want := "Charges with no call of their own (0.01) were priced at a basis other than the gateway's price book"; !strings.Contains(msg, want) {
+		t.Errorf("the sentence does not say %q:\n%s", want, msg)
+	}
+	if strings.Contains(msg, "it is spend") {
+		t.Errorf("the sentence calls a fallback estimate spend:\n%s", msg)
 	}
 }

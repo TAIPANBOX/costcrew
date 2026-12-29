@@ -58,6 +58,27 @@ Feature: What an export did not carry stays unknown, and a guardrail's charge is
     When a person reads how the run ended
     Then it was stopped by the gateway
 
+  # @test:TestARunOfOnlyAChargeSaysSo
+  Scenario: A run with only a charge this month says it made no call
+    Given a run whose last call was in the month before and whose charge is in this one
+    When a person reads this month's runs
+    Then the run says it made no call, only a charge, and names its model and cost
+
+  # @test:TestAFallbackPricedChargeIsNamedAndNotCalledSpend
+  # @test:TestThePagesShowFallbackMoneyOfAChargeAlone
+  # @test:TestThePacketNamesAFallbackPricedCharge
+  Scenario: A charge priced at the fallback rate is shown apart, never hidden
+    Given a month whose only fallback-priced row is a charge with no call of its own
+    When the import reports, a person opens the pages or an analyst receives the packet
+    Then the amount is shown as an estimate kept out of spend
+
+  # @test:TestARunOnAStoreFromAnOlderReleaseStillReadsTheAIDesk
+  # @test:TestTheBenchBringsAnOlderStoresAICallsUpToDate
+  Scenario: The runner started before the upgraded console still reads the AI desk
+    Given a store an older release left, without the new columns
+    When the runner or the bench opens it first
+    Then the columns are there and the analyst's packet holds the AI desk's month
+
   # @test:TestCostPerOutcomeKeepsAChargeAndCountsItsTagOnce
   Scenario: Cost per outcome holds the charge and counts its tag once
     Given a tagged call and its guardrail's charge, which repeats the tag

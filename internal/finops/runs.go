@@ -113,9 +113,13 @@ func (r RunRow) CrossedDoors() bool { return len(r.Doors) > 1 }
 func (r RunRow) Switched() bool { return len(r.Models) > 1 }
 
 // State is how the run ended as the export shows it: killed, stopped by the
-// gateway on its last call, refused some calls and went on, or ran.
+// gateway on its last call, refused some calls and went on, or ran. A run with
+// no call this month has only a charge that followed one (invariant 119), and
+// says so.
 func (r RunRow) State() string {
 	switch {
+	case r.Calls == 0:
+		return "no call this month, only a charge"
 	case r.Killed:
 		return "killed"
 	case r.LastBlocked:
@@ -225,6 +229,9 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 		// run's last call; a tie on the instant keeps the file's own order.
 		r.Last = ts
 		rc := ReasonCount{Reason: reason, Known: known}
+		if r.Calls == 0 {
+			r.LastModel = model // until a call names its own
+		}
 		if isCall {
 			r.LastModel, r.LastBlocked, r.LastReason = model, blocked, rc.Label()
 		}

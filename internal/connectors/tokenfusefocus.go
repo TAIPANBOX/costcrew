@@ -168,15 +168,19 @@ func EnsureFocusSchema(db *sql.DB) error {
 	// the cell empty: unknown, never zero. The two words keep the older
 	// columns' rule instead, "" for a header that has the column and a cell
 	// that is empty. The *_est counts are the gateway's estimate from
-	// characters and are never added to tokens_in. The four *_microusd are a
+	// characters and are never added to tokens_in. The five *_microusd are a
 	// call's money by token kind, which only the gateway's --spec 1.5 file
 	// carries and nothing reads yet; they are added here so the table is
-	// altered once.
+	// altered once. They mirror the counts: cache_write_microusd is every
+	// cache write, as cache_write_tokens is, and cache_write_1h_microusd is
+	// the one-hour part of it. So a call's money is in + cache_read +
+	// cache_write + out, and the hour is never a fifth term.
 	for _, c := range []string{"step INTEGER", "cache_read_tokens INTEGER", "cache_write_tokens INTEGER",
 		"cache_write_1h_tokens INTEGER", "reasoning_tokens INTEGER", "reasoning_basis TEXT",
 		"cost_only INTEGER", "price_mode TEXT", "tool_result_tokens_est INTEGER",
 		"tool_result_new_tokens_est INTEGER", "tool_result_count INTEGER", "in_microusd INTEGER",
-		"cache_read_microusd INTEGER", "cache_write_microusd INTEGER", "out_microusd INTEGER"} {
+		"cache_read_microusd INTEGER", "cache_write_microusd INTEGER",
+		"cache_write_1h_microusd INTEGER", "out_microusd INTEGER"} {
 		if _, err := db.Exec(`ALTER TABLE ai_calls ADD COLUMN ` + c); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
 			return fmt.Errorf("adding ai_calls.%s: %w", c, err)
@@ -1501,8 +1505,9 @@ type focusSummary struct {
 	Fallback       int
 	FallbackMicros money.Micros
 	// Charges counts the rows that are a charge with no call of their own
-	// (focusRow.IsCall), and ChargesMicros what they cost. They are in
-	// RowsAccepted and TotalMicros, and in none of the counts of calls above.
+	// (focusRow.IsCall) and are spend, and ChargesMicros what they cost: one
+	// priced at the fallback rate is an estimate and is in FallbackMicros. All
+	// are in RowsAccepted and TotalMicros, and in no count of calls above.
 	Charges       int
 	ChargesMicros money.Micros
 	// Doors counts accepted rows by the door they were read through, and
@@ -1543,8 +1548,10 @@ func (s *focusSummary) accept(row focusRow) {
 	call := 1
 	if !row.IsCall() {
 		call = 0
-		s.Charges++
-		s.ChargesMicros += row.BilledMicros
+		if !row.FallbackPriced() {
+			s.Charges++
+			s.ChargesMicros += row.BilledMicros
+		}
 	}
 	if row.Warned() {
 		s.Warned += call
@@ -1636,8 +1643,8 @@ func (s *focusSummary) recount(tx *sql.Tx, shas []string) error {
 			COALESCE(SUM(CASE WHEN `+IdentityWarnedSQL+` THEN billed_microusd ELSE 0 END),0),
 			COALESCE(SUM(`+FallbackPricedSQL+` AND `+CallSQL+`),0),
 			COALESCE(SUM(CASE WHEN `+FallbackPricedSQL+` THEN billed_microusd ELSE 0 END),0),
-			COALESCE(SUM(NOT `+CallSQL+`),0),
-			COALESCE(SUM(CASE WHEN `+CallSQL+` THEN 0 ELSE billed_microusd END),0)
+			COALESCE(SUM(NOT `+CallSQL+` AND NOT `+FallbackPricedSQL+`),0),
+			COALESCE(SUM(CASE WHEN `+CallSQL+` OR `+FallbackPricedSQL+` THEN 0 ELSE billed_microusd END),0)
 			FROM ai_calls WHERE file_sha256 IN (`+in+`)`, args...).
 		Scan(&rows, &agents, &micros, &first, &last, &warned, &warnedMicros, &fallback, &fallbackMicros,
 			&charges, &chargesMicros); err != nil {
@@ -1821,8 +1828,8 @@ func (s *focusSummary) Sentence(dryRun bool) string {
 		s.RowsAccepted, plural(s.RowsAccepted), agents, plural(agents), s.TotalMicros)
 	if n := s.Superseded; n > 0 {
 		fmt.Fprintf(&b, " %d call%s appeared in more than one export of the same trace and %s "+
-			"counted once; the copy kept is the one from TokenFuse 1.7.0 or later, which names the "+
-			"credential, when there is one.", n, plural(n), wasWere(n))
+			"counted once; the copy kept is the one from the newer export, told by the columns it "+
+			"carries, or the one read last when they do not tell.", n, plural(n), wasWere(n))
 	}
 	if s.twoDoors {
 		fmt.Fprintf(&b, " By door: %d row%s through the main gateway", s.Doors[DoorMain], plural(s.Doors[DoorMain]))
@@ -1844,6 +1851,9 @@ func (s *focusSummary) Sentence(dryRun bool) string {
 	if n := s.Fallback; n > 0 {
 		fmt.Fprintf(&b, " %d call%s (%s) %s priced at a basis other than the gateway's price book, its "+
 			"fallback rate: an estimate, not a bill, kept apart from spend.", n, plural(n), s.FallbackMicros, wasWere(n))
+	} else if s.FallbackMicros > 0 {
+		fmt.Fprintf(&b, " Charges with no call of their own (%s) were priced at a basis other than the gateway's "+
+			"price book, its fallback rate: an estimate, not a bill, kept apart from spend.", s.FallbackMicros)
 	}
 	if s.Charges == 1 {
 		fmt.Fprintf(&b, " 1 row (%s) is a charge with no call of its own, such as a guardrail's: "+

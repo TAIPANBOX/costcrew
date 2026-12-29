@@ -47,3 +47,21 @@ func TestThePacketsNameAChargeWithNoCallAsSpendAndNotAsACall(t *testing.T) {
 		t.Errorf("the unit-econ-ai packet leaves out an agent whose spend is a charge:\n%s", p)
 	}
 }
+
+func TestThePacketNamesAFallbackPricedCharge(t *testing.T) {
+	db := deliverTestDB(t)
+	if err := connectors.EnsureFocusSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	plantAICallRow(t, db, plantedAIRow{Agent: "a", Model: "m", Day: "2026-12-29", Micros: 20_000})
+	plantAICallRow(t, db, plantedAIRow{Agent: "a", Model: "m", Day: "2026-12-29", Micros: 10_000})
+	if _, err := db.Exec(`UPDATE ai_calls SET cost_only=1, price_basis='fallback' WHERE billed_microusd=10000`); err != nil {
+		t.Fatal(err)
+	}
+	p := aiSpendSection(db)
+	for _, want := range []string{"0 calls, 0.01, an estimate and not a bill", "[+0.01 fallback-priced over 0 calls", "[+0.01 fallback-priced, an estimate"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the packet does not say %q:\n%s", want, p)
+		}
+	}
+}

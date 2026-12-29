@@ -6012,7 +6012,7 @@ run_case $'ai page: the fallback tile dropped' \
 	$'TestTheAIPageShowsFallbackPricedSpendApart' \
 	$'Fallback-priced</div>' \
 	internal/web/templates/ai.html \
-	$'{{if .Basis.FallbackCalls}}<div class="tile">' \
+	$'{{if or .Basis.FallbackCalls .Basis.FallbackCost}}<div class="tile">' \
 	$'{{if false}}<div class="tile">'
 run_case $'ai page: "not reported" not said' \
 	fail \
@@ -6036,7 +6036,7 @@ run_case $'packet: the fallback line dropped' \
 	$'TestAISpendSectionKeepsAFallbackEstimateOutOfTheTotalAndNamesPII' \
 	$'does not carry "priced at the gateway\'s fallback rate' \
 	internal/deliver/packet.go \
-	$'\tif basis.FallbackCalls > 0 {' \
+	$'\tif basis.FallbackCalls > 0 || basis.FallbackCost > 0 {' \
 	$'\tif basis.FallbackCalls > 1000 {'
 run_case $'pii: the findings not written' \
 	fail \
@@ -7253,6 +7253,54 @@ run_case $'charge: the analyst\'s packet does not say what it is' \
 	internal/deliver/packet.go \
 	$'if basis.Charges > 0 {' \
 	$'if basis.Charges > 1000 {'
+run_case $'step export: the one-hour cache money column is left out' \
+	fail \
+	./internal/connectors \
+	$'TestStartingTwiceAddsNoColumnTwice' \
+	$'cache_write_1h_microusd' \
+	internal/connectors/tokenfusefocus.go \
+	$'"cache_write_1h_microusd INTEGER", ' \
+	$''
+run_case $'charge: a fallback-priced one is called spend' \
+	fail \
+	./internal/connectors \
+	$'TestAFallbackPricedChargeIsNamedAndNotCalledSpend' \
+	$'calls a fallback estimate spend' \
+	internal/connectors/tokenfusefocus.go \
+	$'if !row.FallbackPriced() {\n\t\t\ts.Charges++' \
+	$'if true || !row.FallbackPriced() {\n\t\t\ts.Charges++'
+run_case $'charge: fallback money with no call beside it is hidden on the page' \
+	fail \
+	./internal/web \
+	$'TestThePagesShowFallbackMoneyOfAChargeAlone' \
+	$'GET /ai does not contain' \
+	internal/web/templates/ai.html \
+	$'{{if or .Basis.FallbackCalls .Basis.FallbackCost}}<p><strong>' \
+	$'{{if .Basis.FallbackCalls}}<p><strong>'
+run_case $'charge: a run of only one reads as a run that ran' \
+	fail \
+	./internal/finops \
+	$'TestARunOfOnlyAChargeSaysSo' \
+	$'run-charge:' \
+	internal/finops/runs.go \
+	$'case r.Calls == 0:' \
+	$'case r.Calls < 0:'
+run_case $'older store: the runner reads it without the new columns' \
+	fail \
+	./tools/run \
+	$'TestARunOnAStoreFromAnOlderReleaseStillReadsTheAIDesk' \
+	$'has no AI desk month' \
+	tools/run/main.go \
+	$'if err := connectors.EnsureFocusSchema(db); err != nil {' \
+	$'if err := error(nil); err != nil && connectors.CallSQL != "" {'
+run_case $'older store: the bench reads it without the new columns' \
+	fail \
+	./tools/bench \
+	$'TestTheBenchBringsAnOlderStoresAICallsUpToDate' \
+	$'after the bench opened the store' \
+	tools/bench/main.go \
+	$'if err := connectors.EnsureFocusSchema(db); err != nil {' \
+	$'if err := error(nil); err != nil && connectors.CallSQL != "" {'
 run_case $'charge pass: a reworded comment on the charge is not a fault' \
 	pass \
 	./internal/finops \

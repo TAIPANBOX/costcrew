@@ -37,3 +37,30 @@ func TestTheAIPageShowsAChargeWithNoCallAsSpendAndNotAsACall(t *testing.T) {
 		t.Error("an older export's page speaks of charges with no call")
 	}
 }
+
+func TestThePagesShowFallbackMoneyOfAChargeAlone(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "boss", "boss-password-2026")
+	admin := h.as(t, "boss", "boss-password-2026")
+	importExportsWeb(t, admin, nil, "tokenfuse-focus-step-2026-12-29.csv")
+	if _, err := h.st.DB().Exec(`UPDATE ai_calls SET price_basis='fallback' WHERE cost_only=1`); err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := admin.get(t, "/ai")
+	for _, want := range []string{
+		`<div class="k">Fallback-priced</div><div class="v up">0.01</div>`,
+		"<strong>Charges with no call of their own (0.01)</strong> this month were priced at the gateway's fallback rate",
+		"<strong>Fallback-priced: charges with no call of their own, 0.01</strong>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET /ai does not contain %q", want)
+		}
+	}
+	if row := agentRow(t, body, "agent://home.example/lab/caseworker"); !strings.Contains(row, "+ 0.01 fallback-priced, not in this cost") {
+		t.Errorf("the agent's row hides the fallback money:\n%s", row)
+	}
+	_, runs, _ := admin.get(t, "/ai/runs")
+	if row := runRow(t, runs, "run-s1"); !strings.Contains(row, "+ 0.01 fallback-priced, not in spend") {
+		t.Errorf("the run's row hides the fallback money:\n%s", row)
+	}
+}

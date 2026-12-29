@@ -206,3 +206,22 @@ func TestAToolResultEstimateReachesNoFigure(t *testing.T) {
 		t.Errorf("calls, blocked, fallback and billed tokens read %q, want 4 1 0 2210", got)
 	}
 }
+
+// A run whose only row this month is a charge made no call this month, and
+// says so instead of reading as a run of zero calls that ran.
+func TestARunOfOnlyAChargeSaysSo(t *testing.T) {
+	db := stepDB(t, `UPDATE ai_calls SET run_id='run-charge' WHERE `+theCharge)
+	runs, err := finops.AIRuns(db, stepMonth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs {
+		if r.RunID == "run-charge" {
+			if r.State() != "no call this month, only a charge" || r.LastModel != "amazon.nova-2-lite-v1:0" || r.Calls != 0 || r.Cost != 10_000 {
+				t.Errorf("run-charge: %q on %q, %d calls, %s", r.State(), r.LastModel, r.Calls, r.Cost)
+			}
+			return
+		}
+	}
+	t.Error("run-charge is not among the runs")
+}

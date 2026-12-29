@@ -1018,7 +1018,7 @@ func aiSpendSection(db *sql.DB) string {
 	// gateway's estimate, not a bill; the total above leaves it out, and the
 	// analyst is told how much was left out, desk-wide, so it never reads the
 	// gap as a saving or the estimate as spend.
-	if basis.FallbackCalls > 0 {
+	if basis.FallbackCalls > 0 || basis.FallbackCost > 0 {
 		fmt.Fprintf(&b, "priced at the gateway's fallback rate (its price book had no price for the "+
 			"model): %d calls, %s, an estimate and not a bill, left out of the total above\n",
 			basis.FallbackCalls, basis.FallbackCost)
@@ -1061,7 +1061,7 @@ func aiSpendSection(db *sql.DB) string {
 			note += fmt.Sprintf(" [%d forwarded under identity warn, %s: the agent id is claimed, not proved]",
 				r.WarnedCalls, r.WarnedCost)
 		}
-		if r.FallbackCalls > 0 {
+		if r.FallbackCalls > 0 || r.FallbackCost > 0 {
 			note += fmt.Sprintf(" [+%s fallback-priced over %d calls, an estimate left out of the cost]",
 				r.FallbackCost, r.FallbackCalls)
 		}
@@ -1079,7 +1079,7 @@ func aiSpendSection(db *sql.DB) string {
 			break
 		}
 		note := ""
-		if r.FallbackCalls > 0 {
+		if r.FallbackCalls > 0 || r.FallbackCost > 0 {
 			note = fmt.Sprintf(" [+%s fallback-priced, an estimate left out of the cost]", r.FallbackCost)
 		}
 		fmt.Fprintf(&b, "  %-24s %8s  %d calls, %d blocked%s\n", r.Model, r.Cost, r.Calls, r.BlockedCalls, note)
