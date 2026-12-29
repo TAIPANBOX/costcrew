@@ -19,7 +19,7 @@ import (
 // the real fixture need this rather than seeded(), because seeded() already
 // wrote generated charges and the reader's own refusal 1 would then require
 // -replace-generated before anything of this package's business is reached.
-func bareDB(t *testing.T) *sql.DB {
+func bareDB(t testing.TB) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -59,7 +59,7 @@ func TestAIUnitsReadsRealRowsAndPicksActionsSource(t *testing.T) {
 	db := bareDB(t)
 	month := importFixture(t, db, false)
 
-	units, hasOutcomes, err := finops.AIUnits(db, month)
+	units, hasOutcomes, err := aiUnits(db, month)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAIUnitsFallsBackToTheFixedRatioWithNoOutcomes(t *testing.T) {
 		VALUES ('ai','2026-05-01','Anthropic API',NULL,'Usage',500,4800,'tokens','claude-haiku-4-5','claude-haiku-4-5','tokenfuse-focus')`); err != nil {
 		t.Fatal(err)
 	}
-	units, hasOutcomes, err := finops.AIUnits(db, "2026-05")
+	units, hasOutcomes, err := aiUnits(db, "2026-05")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestAIUnitsIgnoresGeneratedRows(t *testing.T) {
 	}
 	month := world.LastDay[:7]
 
-	units, _, err := finops.AIUnits(db, month)
+	units, _, err := aiUnits(db, month)
 	if err != nil {
 		t.Fatal(err)
 	}

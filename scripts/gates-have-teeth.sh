@@ -7367,8 +7367,8 @@ run_case $'per run: no successful run is a zero' \
 	$'TestTheKPIRefusesWithAReasonAndNeverANumber' \
 	$'only failures' \
 	internal/finops/runoutcomes.go \
-	$'return c.Successful > 0 }' \
-	$'return c.Successful >= 0 }'
+	$'return c.Successful > 0 && ' \
+	$'return c.Successful >= 0 && '
 run_case $'per run: fallback estimates are spend' \
 	fail \
 	./internal/finops \
@@ -7422,7 +7422,7 @@ run_case $'per run: a charge alone is an action' \
 	./internal/finops \
 	$'TestAnActionIsARunInTheRowThatEndedIt' \
 	$'want 0 and 2' \
-	internal/finops/ai.go \
+	internal/finops/runoutcomes.go \
 	$'if id == "" || r.calls == 0 {' \
 	$'if id == "" {'
 run_case $'per run: the business feed loses its place' \
@@ -7505,6 +7505,230 @@ run_case $'per run: the packet drops the previous rule' \
 	internal/deliver/packet.go \
 	$'\t\t\tchanged = true\n' \
 	$'\t\t\tchanged = false\n'
+run_case $'per run: an estimate left out closes the figure' \
+	fail \
+	./internal/finops \
+	$'TestAFigureThatLeavesAnEstimateOutSaysSo' \
+	$'reads as closed' \
+	internal/finops/runoutcomes.go \
+	$'return c.explained() && c.Estimate == 0 }' \
+	$'return c.explained() }'
+run_case $'per run: an estimate left out is not named' \
+	fail \
+	./internal/finops \
+	$'TestAFigureThatLeavesAnEstimateOutSaysSo' \
+	$'15.00 more' \
+	internal/finops/runoutcomes.go \
+	$'c.openRange() + " " + c.LeftOut()' \
+	$'c.openRange()'
+run_case $'per run: only estimates are a cost of zero' \
+	fail \
+	./internal/finops \
+	$'TestAMonthOfEstimatesOnlyIsRefusedAndNeverAZero' \
+	$'one run: the KPI reads' \
+	internal/finops/runoutcomes.go \
+	$' && !c.onlyEstimates() }' \
+	$' }'
+run_case $'per run: a month of estimates reads as no source' \
+	fail \
+	./internal/finops \
+	$'TestAMonthOfEstimatesOnlyIsRefusedAndNeverAZero' \
+	$'a refused call and an estimated charge does not say' \
+	internal/finops/kpi.go \
+	$' && o.Failed == 0 && o.Successful == 0 {' \
+	$' && o.Failed == 0 {'
+run_case $'per run: an agent\'s estimate is dropped' \
+	fail \
+	./internal/finops \
+	$'TestAnAgentsEstimateIsInItsOwnFigure' \
+	$'a2 has only an estimate' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\tsum.to(&a.Estimate, p.estimate)\n' \
+	$''
+run_case $'per run: an agent with only estimates did not spend' \
+	fail \
+	./internal/finops \
+	$'TestAnAgentsEstimateIsInItsOwnFigure' \
+	$'want 1 of 3' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\ta.spent = a.spent || isCall\n' \
+	$''
+run_case $'per run: an agent\'s calls with no run are not counted' \
+	fail \
+	./internal/finops \
+	$'TestAnAgentsEstimateIsInItsOwnFigure' \
+	$'a3 made 2 calls' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\t\ta.NoRunCalls += p.calls\n' \
+	$'\t\t\t\ta.NoRunCalls += 0\n'
+run_case $'per run: a small gap reads as nothing' \
+	fail \
+	./internal/finops \
+	$'TestASmallGapIsWrittenInFull' \
+	$'That cost 0.000002' \
+	internal/finops/runoutcomes.go \
+	$'\tif m > 0 && m < 50 {' \
+	$'\tif m > 0 && m < 1 {'
+run_case $'per run: a change is stated across an estimate left out' \
+	fail \
+	./internal/finops \
+	$'TestNoChangeIsStatedAcrossALeftOutEstimate' \
+	$'reason' \
+	internal/finops/kpi.go \
+	$'case pk.LeftOut != "" || k.LeftOut != "":' \
+	$'case pk.LeftOut != "" && k.LeftOut != "":'
+run_case $'per run: a run with no row on /ai is dropped' \
+	fail \
+	./internal/finops \
+	$'TestARunWithNoRowOnTheAIPageIsNamed' \
+	$'want 1, 2 and 1' \
+	internal/finops/ai.go \
+	$'\t\t\tt.NoRow += e.runs\n' \
+	$'\t\t\tt.NoRow += 0\n'
+run_case $'per run: a run with an estimate is an action like any other' \
+	fail \
+	./internal/finops \
+	$'TestARunWithNoRowOnTheAIPageIsNamed' \
+	$'want 1, 2 and 1' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\t\te.estimated++\n' \
+	$'\t\t\t\te.estimated += 0\n'
+run_case $'per run: a refused figure takes the actions with it' \
+	fail \
+	./internal/finops \
+	$'TestARefusedFigureKeepsTheActions' \
+	$'want 2 actions' \
+	internal/finops/runoutcomes.go \
+	$'ends: o.ends}, ErrTooLarge' \
+	$'}, ErrTooLarge'
+run_case $'per run: one run too large to add up is not refused' \
+	fail \
+	./internal/finops \
+	$'TestARefusedFigureKeepsTheActions' \
+	$'want the refusal' \
+	internal/finops/runoutcomes.go \
+	$'adder{over: over}' \
+	$'adder{over: over && false}'
+run_case $'per run: a row of estimates has a mean' \
+	fail \
+	./internal/finops \
+	$'TestTheMeanOfARowOfEstimatesIsNoFigure' \
+	$'has a mean' \
+	internal/finops/runoutcomes.go \
+	$'return r.Runs > 0 && (r.Cost > 0 || r.Estimate == 0) }' \
+	$'return r.Runs > 0 }'
+run_case $'per run: a feed\'s cost hides the estimate' \
+	fail \
+	./internal/finops \
+	$'TestAFeedsCostNamesTheEstimateItLeavesOut' \
+	$'the feed\'s figure reads' \
+	internal/finops/outcomes.go \
+	$'\t\tsum += u.Estimate\n' \
+	$'\t\tsum += 0 * u.Estimate\n'
+run_case $'per run: a door\'s spend hides the estimate' \
+	fail \
+	./internal/finops \
+	$'TestADoorsSpendNamesItsEstimate' \
+	$'the doors read' \
+	internal/finops/runs.go \
+	$'\tif d.Fallback == 0 {' \
+	$'\tif d.Fallback >= 0 {'
+run_case $'per run: the previous rule hides the estimate' \
+	fail \
+	./internal/web \
+	$'TestEveryPageNamesTheEstimateTheFigureLeavesOut' \
+	$'left out of it too' \
+	internal/finops/runoutcomes.go \
+	$'\tif estimate > 0 {\n\t\twithout' \
+	$'\tif estimate < 0 {\n\t\twithout'
+run_case $'per run: /leadership hides the estimate' \
+	fail \
+	./internal/web \
+	$'TestEveryPageNamesTheEstimateTheFigureLeavesOut' \
+	$'/leadership does not say' \
+	internal/web/templates/leadership.html \
+	$'{{if .LeftOut}}<div class="s">{{.LeftOut}}</div>{{end}}' \
+	$''
+run_case $'per run: /ai hides the estimate' \
+	fail \
+	./internal/web \
+	$'TestEveryPageNamesTheEstimateTheFigureLeavesOut' \
+	$'/ai does not say' \
+	internal/web/templates/ai.html \
+	$'{{with .Outcomes.Gap}}<p>{{.}}</p>{{end}}' \
+	$''
+run_case $'per run: /ai/runs hides the estimate' \
+	fail \
+	./internal/web \
+	$'TestEveryPageNamesTheEstimateTheFigureLeavesOut' \
+	$'/ai/runs does not say' \
+	internal/web/templates/ai_runs.html \
+	$'{{.Outcomes.Rule}} {{.Outcomes.Gap}}' \
+	$'{{.Outcomes.Rule}}'
+run_case $'per run: no action prints a cost per action' \
+	fail \
+	./internal/web \
+	$'TestTheActionsColumnLosesNoRunAndPrintsNoZero' \
+	$'has a cost per action' \
+	internal/web/templates/ai.html \
+	$'{{if .Actions}}{{.PerAction}}{{else}}—{{end}}' \
+	$'{{.PerAction}}'
+run_case $'per run: /ai does not name the runs with no row' \
+	fail \
+	./internal/web \
+	$'TestTheActionsColumnLosesNoRunAndPrintsNoZero' \
+	$'2 more runs' \
+	internal/web/templates/ai.html \
+	$'{{- if .ActionsNote}}<div class="body"><p class="note">{{.ActionsNote}}</p></div>{{end}}' \
+	$''
+run_case $'per run: a month too large closes /ai' \
+	fail \
+	./internal/web \
+	$'TestTheAIPageOpensOnAMonthTooLargeToAddUp' \
+	$'/ai answers 500' \
+	internal/web/practice.go \
+	$'\toutcomesRefused := finops.OutcomesRefusal(err)\n\tif err != nil && outcomesRefused == "" {' \
+	$'\toutcomesRefused := finops.OutcomesRefusal(err)\n\tif err != nil {'
+run_case $'per run: the runs not listed hide their estimate' \
+	fail \
+	./internal/web \
+	$'TestTheRunsNotListedNameTheirEstimate' \
+	$'/ai/runs does not say' \
+	internal/web/practice.go \
+	$'\t\t\trestFallback += x.FallbackCost\n' \
+	$'\t\t\trestFallback += 0\n'
+run_case $'per run: the packet gives every agent the month\'s figure' \
+	fail \
+	./internal/deliver \
+	$'TestTheUnitEconomicsPacketNamesEachAgentsOwnFigureAndEstimate' \
+	$'does not say' \
+	internal/deliver/packet.go \
+	$'figure = a.Shown() + " per' \
+	$'figure = o.Shown() + " per'
+run_case $'per run: the packet hides the estimate' \
+	fail \
+	./internal/deliver \
+	$'TestTheUnitEconomicsPacketNamesEachAgentsOwnFigureAndEstimate' \
+	$'cheap does not say' \
+	internal/deliver/packet.go \
+	$'if out := a.LeftOut(); out != "" {' \
+	$'if out := a.LeftOut(); out == "-" {'
+run_case $'per run: the executive pack hides why a figure is open' \
+	fail \
+	./internal/deliver \
+	$'TestTheExecutiveLineOfAnOpenFigureKeepsItsNote' \
+	$'want' \
+	internal/deliver/packet.go \
+	$'if f.Was != "" || f.Open {' \
+	$'if f.Was != "" {'
+run_case $'per run: the kpis tool hides why a figure is open' \
+	fail \
+	./tools/run \
+	$'TestTheKPIsToolGivesTheRangeAndBothRules' \
+	$'an open figure with no previous rule' \
+	tools/run/tools.go \
+	$'if k.Was != "" || k.Open {' \
+	$'if k.Was != "" {'
 run_case $'estimate: added to an agent\'s billed tokens' \
 	fail \
 	./internal/finops \

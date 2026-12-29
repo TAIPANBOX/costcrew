@@ -37,7 +37,7 @@ func TestAIUnitsOrdersTeamsAndModelsTheSameEveryCall(t *testing.T) {
 	covExec(t, db, `INSERT INTO charges (source, day, service, team, category, billed_cents, unit, quantity, model, provenance)
 		VALUES ('ai','2026-03-03','tokens','team-b','Usage',300,'tokens',10,'m1','connector'),
 		       ('ai','2026-03-04','tokens','team-a','Usage',200,'tokens',5,'m2','connector')`)
-	units, _, err := finops.AIUnits(db, "2026-03")
+	units, _, err := aiUnits(db, "2026-03")
 	if err != nil {
 		t.Fatalf("ai units: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestAIUnitsRefusesAChargeWithNoModel(t *testing.T) {
 	db := covSchemaDB(t)
 	covExec(t, db, `INSERT INTO charges (source, day, service, team, category, billed_cents, unit, quantity, model, provenance)
 		VALUES ('ai','2026-03-03','tokens','team-a','Usage',300,'tokens',10,NULL,'connector')`)
-	if _, _, err := finops.AIUnits(db, "2026-03"); err == nil {
+	if _, _, err := aiUnits(db, "2026-03"); err == nil {
 		t.Fatal("a charge with no model was read into a unit instead of refused")
 	}
 }
@@ -66,7 +66,7 @@ func TestAIUnitsSurfacesAFailingCallTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	covExec(t, db, `DROP TABLE ai_calls`)
-	if _, _, err := finops.AIUnits(db, "2026-03"); err == nil {
+	if _, _, err := aiUnits(db, "2026-03"); err == nil {
 		t.Fatal("ai units with the call table gone returned no error")
 	}
 }
@@ -80,7 +80,7 @@ func TestAIUnitsRefusesWhenTheOutcomeCountCannotBeRead(t *testing.T) {
 	}
 	plantAICall(t, db, aiCallRow{Day: "2026-03-05", Agent: "agent://a", Model: "m1", Micros: 100, Outcome: "done"})
 	covExec(t, db, `ALTER TABLE ai_calls RENAME COLUMN team TO team_renamed`)
-	if _, _, err := finops.AIUnits(db, "2026-03"); err == nil {
+	if _, _, err := aiUnits(db, "2026-03"); err == nil {
 		t.Fatal("ai units with the per-team outcome count unreadable returned no error")
 	}
 }

@@ -46,7 +46,10 @@ type OutcomeRow struct {
 	Estimate money.Micros
 }
 
-// Mean is what one run of the row cost.
+// HasMean is false with no run, and where all the row spent is an estimate.
+// Mean is what one of its runs cost.
+func (r OutcomeRow) HasMean() bool { return r.Runs > 0 && (r.Cost > 0 || r.Estimate == 0) }
+
 func (r OutcomeRow) Mean() money.Micros {
 	if r.Runs == 0 {
 		return 0
@@ -66,11 +69,18 @@ type CostPerRun struct {
 	Successful, Failed, Untagged, Ambiguous int
 	NoRunCalls                              int
 	Known, All                              money.Micros
+	// Estimate is what the gateway priced at its fallback rate. It is in neither
+	// numerator (invariant 103) while its runs are in the denominator, so a
+	// figure with one is too low and says so.
+	Estimate money.Micros
 }
 
-// HasVal is false with no successful run: there is nothing to divide by, and
-// the reader is told that instead of a number.
-func (c CostPerRun) HasVal() bool { return c.Successful > 0 }
+// HasVal is false with no successful run, where there is nothing to divide by,
+// and with nothing but estimates, where there is no cost to divide: the reader
+// is told that instead of a number.
+func (c CostPerRun) HasVal() bool { return c.Successful > 0 && !c.onlyEstimates() }
+
+func (c CostPerRun) onlyEstimates() bool { return c.All == 0 && c.Estimate > 0 }
 
 func (c CostPerRun) Low() money.Micros  { return c.per(c.Known) }
 func (c CostPerRun) High() money.Micros { return c.per(c.All) }
@@ -84,10 +94,12 @@ func (c CostPerRun) per(m money.Micros) money.Micros {
 	return m / money.Micros(c.Successful)
 }
 
-// Closed is true when every run has one outcome and no money lies outside the
-// runs. Two equal figures are not enough: a refused run with no outcome cost
-// nothing and still has none.
-func (c CostPerRun) Closed() bool {
+// Closed is true when every run has one outcome, no money lies outside the runs
+// and none was left out as an estimate. Two equal figures are not enough: a
+// refused run with no outcome cost nothing and still has none.
+func (c CostPerRun) Closed() bool { return c.explained() && c.Estimate == 0 }
+
+func (c CostPerRun) explained() bool {
 	return c.Untagged == 0 && c.Ambiguous == 0 && c.NoRunCalls == 0 && c.Known == c.All
 }
 
@@ -153,8 +165,14 @@ type RunOutcomes struct {
 	Crossed                 int // runs that have rows in another month too
 	ChargeOnly              int // runs whose call is not in this month, only a charge
 	Shared                  int // runs more than one agent made a call in
-	Estimate                money.Micros
+	// ends is how many runs ended with an outcome in a call of each team and
+	// model: the actions on /ai. It is there also when the figure is refused.
+	ends map[unitKey]runEnds
 }
+
+type unitKey struct{ team, model string }
+
+type runEnds struct{ runs, estimated int }
 
 // ErrTooLarge is a month whose amounts do not fit in 64 bits together
 // (invariant 99).
@@ -176,12 +194,26 @@ func Outcomes(db *sql.DB, month string) (RunOutcomes, error) {
 	if has, err := aiCallsTableExists(db); err != nil || !has {
 		return o, err
 	}
-	var err error
-	if o.Success, err = connectors.SuccessOutcomes(db); err != nil {
+	runs, over, err := reduceRuns(db, month)
+	if err != nil {
 		return o, err
 	}
-	runs, err := reduceRuns(db, month)
-	if err != nil {
+	o.ends = map[unitKey]runEnds{}
+	for id, r := range runs {
+		// A charge alone is counted where its call was (CostPerRun).
+		if id == "" || r.calls == 0 {
+			continue
+		}
+		if kind, _, by := r.outcome(); kind == Labelled {
+			e := o.ends[unitKey{by.team, by.model}]
+			e.runs++
+			if r.estimate > 0 {
+				e.estimated++
+			}
+			o.ends[unitKey{by.team, by.model}] = e
+		}
+	}
+	if o.Success, err = connectors.SuccessOutcomes(db); err != nil {
 		return o, err
 	}
 	success := map[string]bool{}
@@ -195,7 +227,7 @@ func Outcomes(db *sql.DB, month string) (RunOutcomes, error) {
 	table := map[rowKey]*OutcomeRow{}
 	agents := map[string]*AgentOutcomes{}
 	labelled := map[string]bool{}
-	sum := adder{}
+	sum := adder{over: over}
 	for id, r := range runs {
 		k := rowKey{kind: NoRun}
 		if id != "" {
@@ -244,6 +276,7 @@ func Outcomes(db *sql.DB, month string) (RunOutcomes, error) {
 			}
 			a.spent = a.spent || p.spent
 			sum.to(&a.All, p.cost)
+			sum.to(&a.Estimate, p.estimate)
 			if k.kind == Labelled {
 				sum.to(&a.Known, p.cost)
 			}
@@ -260,7 +293,7 @@ func Outcomes(db *sql.DB, month string) (RunOutcomes, error) {
 		}
 	}
 	if sum.over {
-		return RunOutcomes{Success: o.Success}, ErrTooLarge
+		return RunOutcomes{Success: o.Success, ends: o.ends}, ErrTooLarge
 	}
 	for _, t := range table {
 		o.Rows = append(o.Rows, *t)
@@ -346,9 +379,9 @@ func (l lastOutcome) merge(m lastOutcome) lastOutcome {
 }
 
 type agentPart struct {
-	calls int
-	cost  money.Micros
-	spent bool
+	calls          int
+	cost, estimate money.Micros
+	spent          bool
 }
 
 type runPart struct {
@@ -394,17 +427,18 @@ func (r *runPart) outcome() (OutcomeKind, string, lastOutcome) {
 }
 
 // reduceRuns reads the month's rows once, in whatever order the store returns
-// them, and keeps one entry per run; "" holds the rows that name none.
-func reduceRuns(db *sql.DB, month string) (map[string]*runPart, error) {
+// them, and keeps one entry per run; "" holds the rows that name none. over is
+// true when an amount did not fit: how the runs ended is still right then.
+func reduceRuns(db *sql.DB, month string) (runs map[string]*runPart, over bool, err error) {
 	rows, err := db.Query(`SELECT COALESCE(run_id,''), COALESCE(door,'`+connectors.DoorMain+`'), step, ts,
 			COALESCE(outcome,''), agent, COALESCE(team,''), model, billed_microusd, blocked,
 			CASE WHEN `+connectors.FallbackPricedSQL+` THEN 1 ELSE 0 END, `+connectors.CallSQL+`
 		FROM ai_calls WHERE day LIKE ?`, month+"%")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
-	runs := map[string]*runPart{}
+	runs = map[string]*runPart{}
 	sum := adder{}
 	for rows.Next() {
 		var run, door, ts, label, agent, team, model string
@@ -412,7 +446,7 @@ func reduceRuns(db *sql.DB, month string) (map[string]*runPart, error) {
 		var billed money.Micros
 		var blocked, fallback, isCall bool
 		if err := rows.Scan(&run, &door, &step, &ts, &label, &agent, &team, &model, &billed, &blocked, &fallback, &isCall); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		r := runs[run]
 		if r == nil {
@@ -433,6 +467,7 @@ func reduceRuns(db *sql.DB, month string) (map[string]*runPart, error) {
 			r.blocked++
 		case fallback:
 			sum.to(&r.estimate, billed)
+			sum.to(&a.estimate, billed)
 			a.spent = a.spent || isCall
 		default:
 			sum.to(&r.cost, billed)
@@ -444,18 +479,12 @@ func reduceRuns(db *sql.DB, month string) (map[string]*runPart, error) {
 			// 09:00:00.500Z, and one instant has as many spellings as zones.
 			at, err := time.Parse(time.RFC3339, ts)
 			if err != nil {
-				return nil, fmt.Errorf("the instant %q of a call of run %q: %w", ts, run, err)
+				return nil, false, fmt.Errorf("the instant %q of a call of run %q: %w", ts, run, err)
 			}
 			r.offer(numbering{door, step.Valid}, lastOutcome{step: step.Int64, at: at, label: label, team: team, model: model})
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if sum.over {
-		return nil, ErrTooLarge
-	}
-	return runs, nil
+	return runs, sum.over, rows.Err()
 }
 
 // ------------------------------------------------------------- in words
@@ -497,9 +526,14 @@ func (c CostPerRun) Counts() string {
 	return s
 }
 
-// Gap says why the range is open, or "" when it is closed.
+// Gap says why the range is open and what the figure leaves out, or "" when it
+// is closed.
 func (c CostPerRun) Gap() string {
-	if c.Closed() {
+	return strings.TrimSpace(c.openRange() + " " + c.LeftOut())
+}
+
+func (c CostPerRun) openRange() string {
+	if c.explained() {
 		return ""
 	}
 	why := c.unlabelled()
@@ -507,17 +541,47 @@ func (c CostPerRun) Gap() string {
 		why = "some charges belong to no run with an outcome"
 	}
 	cost := c.All - c.Known
-	if cost == 0 {
+	switch {
+	case cost == 0 && c.Estimate > 0:
+		return "The range is open: " + why + ". That adds no spend, so both ends are the same."
+	case cost == 0:
 		return "The range is open: " + why + ". That cost nothing, so both ends are the same."
 	}
 	return fmt.Sprintf("The range is open: %s. That cost %s: the lower figure leaves it out and the upper one adds it. "+
-		"If any of it was in fact a success, both would be lower.", why, cost)
+		"If any of it was in fact a success, both would be lower.", why, inFull(cost))
+}
+
+// LeftOut names the money the figure does not hold, or "" when it holds all.
+func (c CostPerRun) LeftOut() string { return leftOut(c.Estimate) }
+
+// leftOut is said beside any figure that counts something whose money is only
+// an estimate.
+func leftOut(estimate money.Micros) string {
+	if estimate == 0 {
+		return ""
+	}
+	return inFull(estimate) + " more was priced at the gateway's fallback rate. That is an estimate and not a bill, so it is left out, " +
+		"and what it was spent on is counted without that money: the figure is too low."
+}
+
+// inFull is an amount in a sentence about it: one that four decimals would
+// show as nothing is written whole.
+func inFull(m money.Micros) string {
+	if m > 0 && m < 50 {
+		return m.Exact()
+	}
+	return m.String()
 }
 
 // NoFigure says why there is nothing to divide by, or "" when there is.
 func (o RunOutcomes) NoFigure() string {
 	if o.HasVal() {
 		return ""
+	}
+	if o.Successful > 0 {
+		return fmt.Sprintf("%d %s succeeded this month and every amount of the month, %s together, was priced at the gateway's "+
+			"fallback rate. That is an estimate and not a bill, so there is no cost to divide.",
+			o.Successful, plural(o.Successful, "run", "runs"), inFull(o.Estimate))
 	}
 	if o.Failed > 0 {
 		return fmt.Sprintf("%d %s ended with an outcome this month and none of them with one that counts as a success, "+
@@ -537,13 +601,18 @@ func (o RunOutcomes) NoFigure() string {
 // PreviousRule is the figure as it was counted before runs were: every agent's
 // spend over the calls that carried an outcome. It stands beside the new one
 // for one minor release, so a reader can see that the counting changed and the
-// spending did not. "" when that rule gave no figure.
-func PreviousRule(db *sql.DB, month string) (string, error) {
+// spending did not. "" when that rule gave no figure. It leaves the month's
+// estimate out as the new one does.
+func PreviousRule(db *sql.DB, month string, estimate money.Micros) (string, error) {
 	per, has, _, _, err := CostPerTaggedCall(db, month)
 	if err != nil || !has {
 		return "", err
 	}
-	return PreviousRuleLabel + ": " + per.String() + " USD per tagged call. " + RuleChanged, nil
+	without := ""
+	if estimate > 0 {
+		without = ", the fallback-priced amount left out of it too"
+	}
+	return PreviousRuleLabel + ": " + per.String() + " USD per tagged call" + without + ". " + RuleChanged, nil
 }
 
 const (

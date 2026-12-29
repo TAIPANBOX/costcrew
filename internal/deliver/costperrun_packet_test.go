@@ -85,3 +85,53 @@ func TestTheExecutiveLineOfACost(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// Each agent's line carries its own figure, and what it leaves out.
+func TestTheUnitEconomicsPacketNamesEachAgentsOwnFigureAndEstimate(t *testing.T) {
+	db := deliverTestDB(t)
+	if err := connectors.EnsureFocusSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	plant := func(agent string, micros int64, basis any) {
+		plantAICallRow(t, db, plantedAIRow{Agent: agent, Model: "m", Day: "2026-09-05", Micros: micros, Outcome: "case_resolved"})
+		if _, err := db.Exec(`UPDATE ai_calls SET price_basis=? WHERE row_no=?`, basis, plantedAIDeskRowNo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plant("dear", 5_000_000, "book")
+	plant("cheap", 2_000_000, "book")
+	plant("cheap", 7_000_000, "fallback")
+	plant("guessed", 9_000_000, "fallback")
+	p := unitEconomicsSection(db)
+	line := func(agent string) string {
+		for _, l := range strings.Split(p, "\n") {
+			if strings.HasPrefix(l, "  "+agent+" ") {
+				return l
+			}
+		}
+		t.Fatalf("no line for %s:\n%s", agent, p)
+		return ""
+	}
+	for agent, want := range map[string][]string{
+		"dear":    {" 5.00 per successful run (1 succeeded, 0 did not; 5.00 total;"},
+		"cheap":   {" 1.00 per successful run (2 succeeded, 0 did not; 2.00 total;", "7.00 more was priced at the gateway's fallback rate", "too low"},
+		"guessed": {" no figure (1 succeeded", "9.00 more was priced at the gateway's fallback rate"},
+	} {
+		for _, w := range want {
+			if !strings.Contains(line(agent), w) {
+				t.Errorf("%s does not say %q:\n%s", agent, w, line(agent))
+			}
+		}
+	}
+	if strings.Contains(line("dear"), "fallback") {
+		t.Errorf("an agent with no estimate is given one:\n%s", line("dear"))
+	}
+}
+
+// The note goes with an open figure also once the previous rule is gone.
+func TestTheExecutiveLineOfAnOpenFigureKeepsItsNote(t *testing.T) {
+	f := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Value: "0.25", Unit: "USD per successful run", HasVal: true, Open: true, Note: "15.00 more."}}
+	if got, want := executiveFigureLine(f), "Cost: 0.25 USD per successful run (no previous period)\n  15.00 more.\n"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

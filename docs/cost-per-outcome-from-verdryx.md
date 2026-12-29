@@ -18,6 +18,8 @@ upper = all of the month's AI spend                   / runs that succeeded
 - A run with no outcome that did in fact succeed would lower both. The range shows how much money is unexplained; it is
   not an interval the true figure must lie in.
 - With no successful run there is no figure, and the reason is printed in its place.
+- An amount the gateway priced at its fallback rate is an estimate and is in neither. Its run is still a run, so the figure is
+  too low by it, and every page that shows the figure names the amount. A month of nothing but estimates has no figure.
 
 On TokenFuse's published trace (`internal/finops/testdata/parity`) five runs succeeded, two did not and one set no outcome:
 6.432249 / 5 = 1.29 and 6.527752 / 5 = 1.31, where the rule before gave 0.73.
@@ -34,11 +36,15 @@ On TokenFuse's published trace (`internal/finops/testdata/parity`) five runs suc
 ## Beside TokenFuse and verdryx
 
 The table on /ai/runs has the rows of `tokenfuse outcomes`: runs, calls, refused calls and cost for each outcome, a refused
-call counted as a call and never as money. Three differences are deliberate:
+call counted as a call and never as money. Four differences are deliberate:
 
 - a month is a month: a run that crosses its end is in both months, with each one's part;
-- a call priced at the gateway's fallback rate is an estimate, shown apart and left out of the cost;
-- two different outcomes at one instant are `(ambiguous)` when no step orders them.
+- a call priced at the gateway's fallback rate is an estimate, shown apart and left out of the cost, because CostCrew's costs
+  are held against bills. TokenFuse and verdryx add it to theirs, so on a month with such calls the three figures differ: four
+  successful runs, one of 1.00 by the price list and three of 5.00 by the fallback rate, are 4.00 a run there and 0.25 here,
+  with 15.00 named as left out;
+- two different outcomes at one instant are `(ambiguous)` when no step orders them;
+- a run seen at two gateway doors is one run here. TokenFuse reads one door's trace at a time, so there it is one run in each.
 
 ## What it is not
 

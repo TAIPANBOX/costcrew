@@ -2,7 +2,7 @@
 <header class="page">
   <h1>Runs</h1>
   <p>One row per run the gateway's rows name, for {{.Month}}: what it spent, every model it called and each model's share of that spend, in the order it first called them, and how it ended as far as the gateway's own rows show. A run that started on one model and finished on another is one run with two models in it; naming it by its last model names it by the model that may have done the least of its work.</p>
-  {{if gt (len .Doors) 1}}<p class="note">Each gateway door writes its own export, and the connector reads each door's folder as that door's: {{range $i, $d := .Doors}}{{if $i}}, {{end}}{{$d.Label}} {{$d.Calls}} {{plural $d.Calls "call" "calls"}} ({{$d.Cost}}){{end}}. A run that came through two doors spent against two ledgers: each door keeps its own budget for it.</p>
+  {{if gt (len .Doors) 1}}<p class="note">Each gateway door writes its own export, and the connector reads each door's folder as that door's: {{range $i, $d := .Doors}}{{if $i}}, {{end}}{{$d.Label}} {{$d.Calls}} {{plural $d.Calls "call" "calls"}} ({{$d.Spend}}){{end}}. A run that came through two doors spent against two ledgers: each door keeps its own budget for it.</p>
   {{else}}<p class="note">Which gateway door a call came through is not in the FOCUS export, and this month's calls were all read from one folder of it, so every run here is read from one source. A second door's export is read as its own source once its folder is set on the <a href="/connectors/tokenfuse-focus">connector</a>.</p>{{end}}
   <p><a href="/ai">AI spend</a></p>
 </header>
@@ -37,7 +37,7 @@
         <td class="num">{{.Calls}}</td>
         <td class="num">{{.Blocked}}</td>
         <td class="num">{{.Cost}}{{if .Estimate}}<span class="sub">+ {{.Estimate}} fallback-priced, not in this cost</span>{{end}}</td>
-        <td class="num">{{if .Runs}}{{.Mean}}{{else}}—{{end}}</td>
+        <td class="num">{{if .HasMean}}{{.Mean}}{{if .Estimate}}<span class="sub">too low: without the fallback-priced amount</span>{{end}}{{else}}—{{end}}</td>
       </tr>
     {{end}}
     </tbody>
@@ -70,7 +70,7 @@
     </tbody>
   </table>
   </div>
-  {{if .Rest}}<div class="body"><p class="note">And {{.Rest}} more {{plural .Rest "run" "runs"}} spending {{.RestCost}} between them, not listed.</p></div>{{end}}
+  {{if .Rest}}<div class="body"><p class="note">And {{.Rest}} more {{plural .Rest "run" "runs"}} spending {{.RestCost}} between them{{if .RestFallback}}, and {{.RestFallback}} fallback-priced that is not in spend{{end}}, not listed.</p></div>{{end}}
 </div>
 {{else}}
 <div class="panel">

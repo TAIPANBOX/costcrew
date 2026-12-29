@@ -2,6 +2,7 @@ package finops
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -50,14 +51,21 @@ func LatestRealAIMonth(db *sql.DB) (month string, ok bool, err error) {
 // page uses this once real rows exist and falls back to world.AIUnits()
 // otherwise, so a fresh install still has something to show.
 //
-// hasOutcomes says which Actions this call returned: the month's runs that
+// o is the month's Outcomes, read once and handed in: what a refused figure
+// still knows is how the runs ended, and that is all this takes from it.
+//
+// Tagged says which Actions this call returned: the month's runs that
 // ended with an outcome, each counted once, in the team and model of the call
 // that set it (invariant 121), when there are any; or the same fixed
 // ratio world.AIUnits() uses when none do. It is a MONTH-WIDE decision, not
 // a per-row one — mixing tagged and estimated Actions within the same
 // column would print two different kinds of number with nothing to tell
 // them apart, and the page says which one it printed.
-func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, err error) {
+func AIUnits(db *sql.DB, month string, o RunOutcomes) (AIUnitTable, error) {
+	var t AIUnitTable
+	if o.ends == nil {
+		return t, errors.New("the month's calls were not read, so what ended in them is unknown")
+	}
 	// provenance IS NOT NULL: without it this reads the GENERATED rows too,
 	// since they are also source='ai' AND unit='tokens', and the AI page
 	// would then say "read from a connector" on an install where nothing
@@ -70,7 +78,7 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 			AND day LIKE ?
 		GROUP BY COALESCE(team,''), model`, month+"%")
 	if err != nil {
-		return nil, false, err
+		return t, err
 	}
 	type key struct{ team, model string }
 	byKey := map[key]*world.AIUnit{}
@@ -80,7 +88,7 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 		var qty float64
 		if err := rows.Scan(&team, &model, &cents, &qty); err != nil {
 			rows.Close()
-			return nil, false, err
+			return t, err
 		}
 		byKey[key{team, model}] = &world.AIUnit{
 			Month: month, Team: team, Model: model,
@@ -89,28 +97,21 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, false, err
+		return t, err
 	}
 	rows.Close()
 
-	runs, err := reduceRuns(db, month)
-	if err != nil {
-		return nil, false, err
-	}
-	for id, r := range runs {
-		// A charge alone is counted where its call was (CostPerRun).
-		if id == "" || r.calls == 0 {
-			continue
-		}
-		if kind, _, by := r.outcome(); kind == Labelled {
-			hasOutcomes = true
-			if u, ok := byKey[key{by.team, by.model}]; ok {
-				u.Actions++
-			}
+	for k, e := range o.ends {
+		t.Tagged = true
+		if u, ok := byKey[key(k)]; ok {
+			u.Actions += e.runs
+			t.Estimated += e.estimated
+		} else {
+			t.NoRow += e.runs
 		}
 	}
 
-	if !hasOutcomes {
+	if !t.Tagged {
 		// The same fixed ratio world.AIUnits() uses, for the same reason:
 		// there is nothing else to derive it from until an outcome is
 		// tagged.
@@ -134,11 +135,34 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 		}
 		return keys[i].model < keys[j].model
 	})
-	units = make([]world.AIUnit, 0, len(keys))
+	t.Units = make([]world.AIUnit, 0, len(keys))
 	for _, k := range keys {
-		units = append(units, *byKey[k])
+		t.Units = append(t.Units, *byKey[k])
 	}
-	return units, hasOutcomes, nil
+	return t, nil
+}
+
+// AIUnitTable is the AI page's table of price and volume.
+type AIUnitTable struct {
+	Units     []world.AIUnit
+	Tagged    bool // Actions are runs that ended with an outcome, not a ratio
+	NoRow     int  // runs that ended in a call whose team and model have no row
+	Estimated int  // of the Actions, runs with an amount that is in no row's cost
+}
+
+// ActionsNote says what the Actions column does not hold, or "".
+func (t AIUnitTable) ActionsNote() string {
+	var out []string
+	if n := t.NoRow; n > 0 {
+		out = append(out, fmt.Sprintf("%d more %s ended with an outcome and %s in no row above: the call that set it is for a team "+
+			"and model with no spend this month, as when the gateway refused it or priced it at its fallback rate.",
+			n, plural(n, "run", "runs"), plural(n, "is", "are")))
+	}
+	if n := t.Estimated; n > 0 {
+		out = append(out, fmt.Sprintf("%d of these actions %s a run with an amount priced at the gateway's fallback rate, which is in no "+
+			"cost here, so Per action is too low in %s row.", n, plural(n, "is", "are each"), plural(n, "its", "their")))
+	}
+	return strings.Join(out, " ")
 }
 
 // AgentAIRow is one agent's economics for the month, read from ai_calls

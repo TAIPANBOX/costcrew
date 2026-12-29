@@ -36,12 +36,13 @@
         <td class="num">{{.Cost}}</td>
         <td class="num">{{.PerMillion}}</td>
         <td class="num">{{.Actions}}{{if .Deflected}}<span class="sub">{{.Deflected}} deflected</span>{{end}}</td>
-        <td class="num">{{.PerAction}}</td>
+        <td class="num">{{if .Actions}}{{.PerAction}}{{else}}—{{end}}</td>
       </tr>
     {{end}}
     </tbody>
   </table>
   </div>
+  {{- if .ActionsNote}}<div class="body"><p class="note">{{.ActionsNote}}</p></div>{{end}}
 </div>
 
 {{if .Real}}

@@ -511,7 +511,7 @@ func TestTheSameMonthRendersTheSameRangeTwentyTimes(t *testing.T) {
 			row{run: "v" + id, ts: "2026-11-05T09:00:00Z", label: "c" + id, micros: 1, agent: "z" + id})
 	}
 	first := outcomes(t, db, parityMonth)
-	units, _, err := finops.AIUnits(db, parityMonth)
+	units, _, err := aiUnits(db, parityMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +519,7 @@ func TestTheSameMonthRendersTheSameRangeTwentyTimes(t *testing.T) {
 		if again := outcomes(t, db, parityMonth); !reflect.DeepEqual(first, again) {
 			t.Fatalf("read %d differs:\n%+v\n%+v", i+2, first, again)
 		}
-		if again, _, err := finops.AIUnits(db, parityMonth); err != nil || !reflect.DeepEqual(units, again) {
+		if again, _, err := aiUnits(db, parityMonth); err != nil || !reflect.DeepEqual(units, again) {
 			t.Fatalf("read %d of the units differs (%v):\n%+v\n%+v", i+2, err, units, again)
 		}
 	}
@@ -531,7 +531,7 @@ func TestTheSameMonthRendersTheSameRangeTwentyTimes(t *testing.T) {
 // labelled row is out when a later one of its own numbering exists; what is
 // left of each numbering is out when a later instant is left of another; one
 // outcome left is the run's, two are unclear.
-func refMonth(rows []row, success string) (kinds map[string]int, low, high *big.Rat) {
+func refMonth(rows []row, success string) (kinds map[string]int, low, high *big.Rat, estimate int64) {
 	kinds = map[string]int{}
 	known, all := new(big.Int), new(big.Int)
 	runs := map[string][]row{}
@@ -539,6 +539,9 @@ func refMonth(rows []row, success string) (kinds map[string]int, low, high *big.
 		spend := r.micros
 		if r.blocked || r.basis == "fallback" {
 			spend = 0
+		}
+		if r.basis == "fallback" && !r.blocked {
+			estimate += r.micros
 		}
 		all.Add(all, big.NewInt(spend))
 		if r.run == "" {
@@ -604,10 +607,11 @@ func refMonth(rows []row, success string) (kinds map[string]int, low, high *big.
 			known.Add(known, spend)
 		}
 	}
-	if n := int64(kinds["ok"]); n > 0 {
+	// A month whose every amount is an estimate has no cost to divide.
+	if n := int64(kinds["ok"]); n > 0 && (all.Sign() > 0 || estimate == 0) {
 		low, high = new(big.Rat).SetFrac(known, big.NewInt(n)), new(big.Rat).SetFrac(all, big.NewInt(n))
 	}
-	return kinds, low, high
+	return kinds, low, high, estimate
 }
 
 func TestTheRangeHoldsOverGeneratedRuns(t *testing.T) {
@@ -643,7 +647,7 @@ func TestTheRangeHoldsOverGeneratedRuns(t *testing.T) {
 		}
 		plant(t, db, rows...)
 		o := outcomes(t, db, dec)
-		kinds, low, high := refMonth(rows, "case_resolved")
+		kinds, low, high, estimate := refMonth(rows, "case_resolved")
 		got := map[string]int{"ok": o.Successful, "failed": o.Failed, "none": o.Untagged, "unclear": o.Ambiguous, "norun": o.NoRunCalls}
 		for k, n := range got {
 			if kinds[k] != n {
@@ -653,6 +657,12 @@ func TestTheRangeHoldsOverGeneratedRuns(t *testing.T) {
 				seen[k]++
 			}
 		}
+		if int64(o.Estimate) != estimate {
+			t.Fatalf("month %d: %d left out, the reference has %d", i, o.Estimate, estimate)
+		}
+		if estimate > 0 {
+			seen["left out"]++
+		}
 		if o.HasVal() != (low != nil) {
 			t.Fatalf("month %d: has a figure %v, the reference %v", i, o.HasVal(), low != nil)
 		}
@@ -660,7 +670,7 @@ func TestTheRangeHoldsOverGeneratedRuns(t *testing.T) {
 			if c.Low() > c.High() || c.Known > c.All {
 				t.Fatalf("month %d: the lower figure is above the upper: %s", i, counts(c))
 			}
-			if c.Closed() && c.Low() != c.High() {
+			if c.Closed() && (c.Low() != c.High() || c.Estimate != 0 || c.Gap() != "") {
 				t.Fatalf("month %d: closed on two figures: %s", i, counts(c))
 			}
 		}
@@ -681,18 +691,19 @@ func TestTheRangeHoldsOverGeneratedRuns(t *testing.T) {
 				seen["closed"]++
 			}
 		}
-		var agents, table money.Micros
+		var agents, table, estimates money.Micros
 		for _, a := range o.Agents {
 			agents += a.All
+			estimates += a.Estimate
 		}
 		for _, r := range o.Rows {
 			table += r.Cost
 		}
-		if agents != o.All || table != o.All {
+		if agents != o.All || table != o.All || estimates != o.Estimate {
 			t.Fatalf("month %d: %d by agent and %d by outcome, want %d", i, agents, table, o.All)
 		}
 	}
-	for _, k := range []string{"ok", "failed", "none", "unclear", "norun", "closed"} {
+	for _, k := range []string{"ok", "failed", "none", "unclear", "norun", "closed", "left out"} {
 		if seen[k] < 10 {
 			t.Errorf("only %d of 400 months had %q, so the property was hardly tried there", seen[k], k)
 		}

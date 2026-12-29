@@ -39,7 +39,7 @@ func TestEveryDBReaderSurfacesAStoreFailure(t *testing.T) {
 		run  func(db *sql.DB) error
 	}{
 		{"LatestRealAIMonth", func(db *sql.DB) error { _, _, err := finops.LatestRealAIMonth(db); return err }},
-		{"AIUnits", func(db *sql.DB) error { _, _, err := finops.AIUnits(db, period); return err }},
+		{"AIUnits", func(db *sql.DB) error { _, _, err := aiUnits(db, period); return err }},
 		{"BlockedByReason", func(db *sql.DB) error { _, err := finops.BlockedByReason(db, period); return err }},
 		{"ExportMix", func(db *sql.DB) error { _, _, err := finops.ExportMix(db, period); return err }},
 		{"AIByAgent", func(db *sql.DB) error { _, err := finops.AIByAgent(db, period); return err }},

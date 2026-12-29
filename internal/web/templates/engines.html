@@ -39,8 +39,8 @@
     {{else}}<p>No door is set: the crew's calls go straight to each vendor, and the supervisor's plan-ask cannot spend at all.</p>{{end}}
     <h3>Where the imported AI spend came through</h3>
     {{if gt (len .Imported) 1}}<p>{{.ImportMonth}}, read per door from the gateways' own exports:</p>
-    <ul>{{range .Imported}}<li>{{.Label}}: {{.Calls}} {{plural .Calls "call" "calls"}}, {{.Cost}}</li>{{end}}</ul>
-    {{else if .Imported}}{{with index .Imported 0}}<p>One source. The FOCUS export does not say which door a call came through, and {{$.ImportMonth}}'s {{.Calls}} {{plural .Calls "call" "calls"}} ({{.Cost}}) were all read from one folder, the {{.Label}}'s.{{if $.SecondFolder}} The other door's folder is set and holds no calls for that month.{{else}} A second door's export is read as its own source once its folder is set on the <a href="/connectors/tokenfuse-focus">connector</a>.{{end}}</p>{{end}}
+    <ul>{{range .Imported}}<li>{{.Label}}: {{.Calls}} {{plural .Calls "call" "calls"}}, {{.Spend}}</li>{{end}}</ul>
+    {{else if .Imported}}{{with index .Imported 0}}<p>One source. The FOCUS export does not say which door a call came through, and {{$.ImportMonth}}'s {{.Calls}} {{plural .Calls "call" "calls"}} ({{.Spend}}) were all read from one folder, the {{.Label}}'s.{{if $.SecondFolder}} The other door's folder is set and holds no calls for that month.{{else}} A second door's export is read as its own source once its folder is set on the <a href="/connectors/tokenfuse-focus">connector</a>.{{end}}</p>{{end}}
     {{else}}<p>Nothing imported yet: point the <a href="/connectors/tokenfuse-focus">TokenFuse FOCUS export</a> connector at each door's export folder, and the spend through each is named here.</p>{{end}}
   </div>
 </div>

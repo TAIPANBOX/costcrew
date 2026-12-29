@@ -143,6 +143,8 @@ func (a AIUnit) PerMillion() money.Cents {
 	return money.Cents(int64(a.Cost) * 1_000_000 / a.Tokens)
 }
 
+// PerAction is only a figure when there are Actions: the page prints its mark
+// for no figure otherwise.
 func (a AIUnit) PerAction() money.Cents {
 	if a.Actions == 0 {
 		return 0

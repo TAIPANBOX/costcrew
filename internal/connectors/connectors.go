@@ -286,7 +286,8 @@ var Catalogue = []Connector{
 					"writes its own export; its calls are then named as the Bedrock door's", Optional: true},
 			{Name: SuccessOutcomesInput, Label: "Outcomes that count as a successful run",
 				Hint: "optional: outcomes your agents set, comma separated and spelled exactly as set; " +
-					DefaultSuccessOutcome + " when empty. A run that ends with any other is counted as failed", Optional: true}},
+					DefaultSuccessOutcome + " when empty. A run that ends with any other is counted as failed. " +
+					"An outcome with a comma in it, or longer than 128 bytes, cannot be named here", Optional: true}},
 		Cannot: "It cannot tell you what the call was for: an outcome is what the calling " +
 			"agent tagged, or nothing.",
 	},

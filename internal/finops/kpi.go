@@ -24,13 +24,14 @@ type KPI struct {
 	Group   string
 	Value   string
 	Low     string // the lower end, when the figure is a range; Value is then the upper
-	Open    bool   // some of what it would count has no outcome, so it may still move
+	Open    bool   // some of what it would count has no outcome or no price, so it may still move
 	Unit    string
 	Target  string
 	Meets   bool
 	HasVal  bool
 	Blocked string // why it cannot be computed, when it cannot
 	Note    string
+	LeftOut string // the money it does not hold, in a sentence; Note has it too
 	Was     string // the figure under the rule before, in a sentence, while both are shown
 }
 
@@ -308,7 +309,9 @@ func costPerOutcomeKPI(db *sql.DB, period string) (KPI, error) {
 		return k, err
 	}
 	if per, note, ok := outcomeSummary(us); ok {
-		k.Value, k.Unit, k.HasVal, k.Note = per.String(), "USD/outcome", true, note
+		k.Value, k.Unit, k.HasVal = per.String(), "USD/outcome", true
+		k.LeftOut = outcomesLeftOut(us)
+		k.Open, k.Note = k.LeftOut != "", strings.TrimSpace(note+" "+k.LeftOut)
 		return k, nil
 	}
 	o, err := Outcomes(db, period)
@@ -318,17 +321,18 @@ func costPerOutcomeKPI(db *sql.DB, period string) (KPI, error) {
 		}
 		return k, err
 	}
-	if k.Was, err = PreviousRule(db, period); err != nil {
+	if k.Was, err = PreviousRule(db, period, o.Estimate); err != nil {
 		return k, err
 	}
 	if !o.HasVal() {
-		if k.Blocked = o.NoFigure(); o.AgentsSpent == 0 && o.Failed == 0 {
+		if k.Blocked = o.NoFigure(); o.AgentsSpent == 0 && o.Failed == 0 && o.Successful == 0 {
 			k.Blocked = noOutcomeSource
 		}
 		return k, nil
 	}
 	k.HasVal, k.Unit, k.Open = true, PerRunUnit, !o.Closed()
 	k.Low, k.Value = o.Range()
+	k.LeftOut = o.LeftOut()
 	k.Note = strings.TrimSpace(o.Rule() + " " + o.Gap())
 	if o.AgentsNone > 0 {
 		k.Note += fmt.Sprintf(" %d of %d agents that spent this month worked in no run with an outcome.", o.AgentsNone, o.AgentsSpent)
@@ -487,6 +491,8 @@ func Executive(db *sql.DB) (figures []ExecutiveFigure, period, previous string, 
 			switch pk, _ := kpiByID(prev, id); {
 			case pk.Unit != k.Unit:
 				f.NoDelta = "the two periods are counted by different rules"
+			case pk.LeftOut != "" || k.LeftOut != "":
+				f.NoDelta = "a month leaves out an amount priced at the gateway's fallback rate, so a difference could be that and not spending"
 			case pk.Open || k.Open:
 				f.NoDelta = "a range is still open, so a difference could be outcomes nobody set and not spending"
 			default:
@@ -661,6 +667,9 @@ func unitEconomics(db *sql.DB, period string) Capability {
 		c.Evidence = fmt.Sprintf("%d units report a business outcome for %s; AI cost per outcome %s "+
 			"across them, each unit beside the cost of the same work done by people alone.",
 			len(us), period, per)
+		if out := outcomesLeftOut(us); out != "" {
+			c.Evidence += " " + out
+		}
 		c.Next = "Hold each unit's cost per outcome to a target month by month, so a rise is " +
 			"read as a decision rather than found in the bill."
 	}

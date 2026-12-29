@@ -1143,6 +1143,11 @@ func unitEconomicsSection(db *sql.DB) string {
 		figure := "no successful run"
 		if a.HasVal() {
 			figure = a.Shown() + " per successful run"
+		} else if a.Successful > 0 {
+			figure = "no figure"
+		}
+		if out := a.LeftOut(); out != "" {
+			tail += "; " + strings.TrimSuffix(out, ".")
 		}
 		lines = append(lines, fmt.Sprintf("  %-56s %s (%s)\n", r.Agent, figure, tail))
 	}
@@ -1347,8 +1352,11 @@ func executiveFigureLine(f finops.ExecutiveFigure) string {
 		return "" // neither a value nor a refusal: nothing here to say, never invented
 	}
 	was := ""
+	if f.Was != "" || f.Open {
+		was = "  " + f.Note + "\n"
+	}
 	if f.Was != "" {
-		was = "  " + f.Note + "\n  " + f.Was + "\n"
+		was += "  " + f.Was + "\n"
 	}
 	switch {
 	case !f.HasPeriod:

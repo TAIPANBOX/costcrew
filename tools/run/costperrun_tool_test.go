@@ -50,4 +50,27 @@ func TestTheKPIsToolGivesTheRangeAndBothRules(t *testing.T) {
 	if !strings.Contains(out, "refuses: 1 run ended with an outcome") || !strings.Contains(out, "Previous rule: 3.00 USD per tagged call") {
 		t.Errorf("the refusal reads:\n%s", out)
 	}
+	// An amount priced at the fallback rate is named, though no run had the old rule's figure.
+	if _, err := db.Exec(`UPDATE ai_calls SET outcome='case_resolved', price_basis=CASE run_id WHEN 'r2' THEN 'fallback' ELSE 'book' END`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = runKPIsTool(context.Background(), db, nil, json.RawMessage(`{"period":"2026-07"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "1.00 USD per successful run (target") || !strings.Contains(out, "1.00 more was priced at the gateway's fallback rate") {
+		t.Errorf("a figure that leaves an estimate out reads:\n%s", out)
+	}
+	// And also where the old rule has nothing to say: only a refused call set the outcome.
+	if _, err := db.Exec(`UPDATE ai_calls SET outcome=NULL WHERE run_id='r1';
+		INSERT INTO ai_calls(file_sha256,row_no,ts,day,run_id,agent,model,tokens_in,tokens_out,billed_microusd,blocked,basis,outcome)
+		VALUES('t',3,'2026-07-05T09:05:00Z','2026-07-05','r1','a','m',1,0,0,1,'blocked','case_resolved');
+		UPDATE ai_calls SET outcome=NULL WHERE run_id='r2'`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = runKPIsTool(context.Background(), db, nil, json.RawMessage(`{"period":"2026-07"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Previous rule") || !strings.Contains(out, "1.00 more was priced at the gateway's fallback rate") {
+		t.Errorf("an open figure with no previous rule reads:\n%s", out)
+	}
 }

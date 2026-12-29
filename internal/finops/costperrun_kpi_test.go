@@ -229,7 +229,7 @@ func TestAnActionIsARunInTheRowThatEndedIt(t *testing.T) {
 		covExec(t, db, `INSERT INTO charges(source, day, service, team, category, billed_cents, quantity, unit, meter, model, provenance)
 			VALUES ('ai','2026-12-05','API','ops','Usage',500,48000,'tokens','`+m+`','`+m+`','tokenfuse-focus')`)
 	}
-	units, real, err := finops.AIUnits(db, dec)
+	units, real, err := aiUnits(db, dec)
 	if err != nil || !real || len(units) != 2 {
 		t.Fatal(units, real, err)
 	}

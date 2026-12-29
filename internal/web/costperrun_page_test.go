@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"fmt"
 	"html"
 	"regexp"
 	"strings"
@@ -129,4 +130,128 @@ func executiveMonths(t *testing.T, h *harness) (period, previous string) {
 		t.Fatal(period, previous, err)
 	}
 	return period, previous
+}
+
+// plantRun is one run of one call, with the ledger row a call that is spend has.
+func plantRun(t *testing.T, h *harness, month, run, model, basis, outcome string, blocked bool, micros int64) {
+	t.Helper()
+	db := h.st.DB()
+	if err := connectors.EnsureFocusSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO ai_calls(file_sha256,row_no,ts,day,team,run_id,agent,model,tokens_in,tokens_out,billed_microusd,blocked,basis,
+		price_basis,outcome,step) VALUES(?1,1,?2||'-10T12:00:00Z',?2||'-10','ops',?1,'agent-of-'||?3,?3,100,50,?4,?5,'settled',NULLIF(?6,''),NULLIF(?7,''),1)`,
+		run, month, model, micros, blocked, basis, outcome); err != nil {
+		t.Fatal(err)
+	}
+	if blocked || basis == "fallback" {
+		return
+	}
+	if _, err := db.Exec(`INSERT INTO charges(source,day,service,team,category,billed_cents,quantity,unit,meter,model,provenance)
+		VALUES('ai',?1||'-10','API','ops','Usage',?2,150,'tokens',?3,?3,'tokenfuse-focus')`, month, micros/10_000, model); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Every page that shows the figure says what the figure does not hold.
+func TestEveryPageNamesTheEstimateTheFigureLeavesOut(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "owner1", "owner-password-2026")
+	period, _ := executiveMonths(t, h)
+	plantRun(t, h, period, "r1", "small", "book", "case_resolved", false, 1_000_000)
+	for _, run := range []string{"r2", "r3", "r4"} {
+		plantRun(t, h, period, run, "unlisted", "fallback", "case_resolved", false, 5_000_000)
+	}
+	const missing = "15.00 more was priced at the gateway's fallback rate"
+	pages := func(want ...string) {
+		t.Helper()
+		for _, p := range []struct{ path, from, to string }{
+			{"/kpis?period=" + period, `id="kpi-cost-per-outcome"`, "</tr>"},
+			{"/leadership", `id="figure-cost-per-outcome"`, `<p class="note">`},
+			{"/ai", `id="cost-per-outcome"`, "By agent"},
+			{"/ai/runs", `id="outcomes"`, "By run"},
+		} {
+			_, body, _ := h.get(t, p.path)
+			says(t, p.path, reads(t, body, p.from, p.to), want...)
+		}
+	}
+	pages("0.25", missing, "the figure is too low")
+	_, body, _ := h.get(t, "/ai")
+	says(t, "/ai", reads(t, body, `id="cost-per-outcome"`, "By agent"), "0.25 USD per tagged call, the fallback-priced amount left out of it too")
+	_, body, _ = h.get(t, "/ai/runs")
+	says(t, "/ai/runs", reads(t, body, `id="outcomes"`, "By run"), "+ 15.00 fallback-priced, not in this cost 0.25 too low: without the fallback-priced amount")
+
+	// Nothing but the estimates: every page refuses with the reason.
+	if _, err := h.st.DB().Exec(`DELETE FROM ai_calls WHERE run_id='r1'`); err != nil {
+		t.Fatal(err)
+	}
+	pages("3 runs succeeded this month and every amount of the month, 15.00 together, was priced at the gateway's fallback rate", "no cost to divide")
+	_, body, _ = h.get(t, "/ai/runs")
+	if got := reads(t, body, `id="outcomes"`, "By run"); !strings.Contains(got, "not in this cost —") {
+		t.Errorf("the mean of runs that are all estimates is a figure:\n%s", got)
+	}
+}
+
+// No action is no figure per action, and a run that has no row is named.
+func TestTheActionsColumnLosesNoRunAndPrintsNoZero(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "owner1", "owner-password-2026")
+	period, _ := executiveMonths(t, h)
+	plantRun(t, h, period, "quiet", "small", "book", "", false, 2_000_000)
+	plantRun(t, h, period, "refused", "large", "", "case_resolved", true, 0)
+	plantRun(t, h, period, "estimated", "unlisted", "fallback", "abandoned", false, 5_000_000)
+	_, body, _ := h.get(t, "/ai")
+	table := reads(t, body, `<h2>Price and volume`, `id="cost-per-outcome"`)
+	says(t, "the table", table, "2 more runs ended with an outcome and are in no row above", " 0 —")
+	if strings.Contains(table, "0 0.00") {
+		t.Errorf("a row with no action has a cost per action:\n%s", table)
+	}
+}
+
+// A month too large to add up refuses the figure, and the page still opens.
+func TestTheAIPageOpensOnAMonthTooLargeToAddUp(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "owner1", "owner-password-2026")
+	period, _ := executiveMonths(t, h)
+	plantRun(t, h, period, "r1", "small", "book", "case_resolved", false, 1<<62)
+	plantRun(t, h, period, "r2", "large", "book", "case_resolved", false, 1<<62)
+	code, body, _ := h.get(t, "/ai")
+	if code != 200 {
+		t.Fatalf("/ai answers %d", code)
+	}
+	says(t, "/ai", reads(t, body, `id="cost-per-outcome"`, "By agent"), "No figure: the month's amounts are too large to add up")
+	if table := reads(t, body, `<h2>Price and volume`, `id="cost-per-outcome"`); !strings.Contains(table, " 1 ") || strings.Contains(table, "fixed ratio") {
+		t.Errorf("the actions went with the figure:\n%s", table)
+	}
+}
+
+func TestTheDoorsNameWhatIsNotInTheirSpend(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "owner1", "owner-password-2026")
+	period, _ := executiveMonths(t, h)
+	plantRun(t, h, period, "r1", "small", "book", "", false, 1_000_000)
+	plantRun(t, h, period, "r2", "unlisted", "fallback", "", false, 5_000_000)
+	const want = "1.00 + 5.00 fallback-priced, not in spend"
+	_, body, _ := h.get(t, "/engines")
+	says(t, "/engines with one door", reads(t, body, "Where the imported AI spend came through", "</div>"), want)
+	plantRun(t, h, period, "r3", "small", "book", "", false, 2_000_000)
+	if _, err := h.st.DB().Exec(`UPDATE ai_calls SET door='openai-wire' WHERE run_id='r3'`); err != nil {
+		t.Fatal(err)
+	}
+	for path, to := range map[string]string{"/engines": "</ul>", "/ai/runs": "</header>"} {
+		_, body, _ := h.get(t, path)
+		says(t, path+" with two doors", reads(t, body, map[string]string{"/engines": "Where the imported AI spend came through", "/ai/runs": "<h1>Runs"}[path], to), want)
+	}
+}
+
+// The runs past the end of the list are added up with what is not in their spend.
+func TestTheRunsNotListedNameTheirEstimate(t *testing.T) {
+	h := start(t)
+	h.signUp(t, "owner1", "owner-password-2026")
+	period, _ := executiveMonths(t, h)
+	for i := 0; i < 201; i++ {
+		plantRun(t, h, period, fmt.Sprint("r", i), "unlisted", "fallback", "", false, 5_000_000)
+	}
+	_, body, _ := h.get(t, "/ai/runs")
+	says(t, "/ai/runs", reads(t, body, "<p class=\"note\">And ", "</p>"), "1 more run", "and 5.00 fallback-priced that is not in spend, not listed")
 }

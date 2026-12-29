@@ -210,11 +210,20 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	// for this month: real rows from a connector like tokenfuse-focus
 	// replace the fixture entirely once they exist, rather than sitting
 	// beside it, which is what refusal 1 in the reader itself guarantees.
-	rows, hasOutcomes, err := finops.AIUnits(s.db, month)
+	// The runs once, for the table's Actions and for the figure below it. A month
+	// or a setting the figure cannot be made of refuses the figure alone.
+	outcomes, err := finops.Outcomes(s.db, month)
+	outcomesRefused := finops.OutcomesRefusal(err)
+	if err != nil && outcomesRefused == "" {
+		http.Error(w, "store unavailable", http.StatusInternalServerError)
+		return
+	}
+	table, err := finops.AIUnits(s.db, month, outcomes)
 	if err != nil {
 		http.Error(w, "store unavailable", http.StatusInternalServerError)
 		return
 	}
+	rows, hasOutcomes := table.Units, table.Tagged
 	// The month's admitted calls by the price the gateway settled them at
 	// (invariant 103). A month whose every call was priced off the book has
 	// no row in the ledger and is still a month of real calls.
@@ -244,16 +253,10 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var blockedBy []finops.ReasonCount
 	var warn finops.IdentityWarn
 	var pii finops.PIILetThrough
-	var outcomes finops.RunOutcomes
-	var outcomesRefused, previousRule string
+	var previousRule string
 	fromFeed := false
 	if real {
-		outcomes, err = finops.Outcomes(s.db, month)
-		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
-			http.Error(w, "store unavailable", http.StatusInternalServerError)
-			return
-		}
-		if previousRule, err = finops.PreviousRule(s.db, month); err != nil {
+		if previousRule, err = finops.PreviousRule(s.db, month, outcomes.Estimate); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -335,10 +338,11 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 
 		Outcomes                      finops.RunOutcomes
 		OutcomesRefused, PreviousRule string
+		ActionsNote                   string
 		FromFeed                      bool
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
 		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
-		outcomes, outcomesRefused, previousRule, fromFeed})
+		outcomes, outcomesRefused, previousRule, table.ActionsNote(), fromFeed})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are
@@ -377,11 +381,12 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sum := finops.SummarizeRuns(runs)
-	var restCost money.Micros
+	var restCost, restFallback money.Micros
 	rest := 0
 	if len(runs) > runsShown {
 		for _, x := range runs[runsShown:] {
 			restCost += x.Cost
+			restFallback += x.FallbackCost
 		}
 		rest = len(runs) - runsShown
 		runs = runs[:runsShown]
@@ -396,10 +401,12 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		RestCost money.Micros
 		Doors    []finops.DoorSpend
 
+		RestFallback money.Micros
+
 		Outcomes        finops.RunOutcomes
 		OutcomeRows     []finops.OutcomeRow
 		OutcomesRefused string
-	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors,
+	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors, restFallback,
 		outcomes, outcomes.Table(), outcomesRefused})
 }
 

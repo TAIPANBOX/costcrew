@@ -117,3 +117,48 @@ Feature: The cost per outcome is counted by runs, and is a range until every run
     Given a run whose calls on two models set outcomes
     When the AI page is read
     Then the run is one action, in the row of the call that set the last one
+
+  # @test:TestAFigureThatLeavesAnEstimateOutSaysSo
+  # @test:TestAnAgentsEstimateIsInItsOwnFigure
+  # @test:TestEveryPageNamesTheEstimateTheFigureLeavesOut
+  # @test:TestTheUnitEconomicsPacketNamesEachAgentsOwnFigureAndEstimate
+  # @test:TestTheExecutiveLineOfAnOpenFigureKeepsItsNote
+  # @test:TestTheKPIsToolGivesTheRangeAndBothRules
+  Scenario: A figure that leaves an estimate out says how much
+    Given successful runs of which some were priced at the gateway's fallback rate
+    When the figure is read on any page, in a packet or by the tool
+    Then it names the amount it leaves out and says that it is too low
+    And it never reads as closed
+
+  # @test:TestAMonthOfEstimatesOnlyIsRefusedAndNeverAZero
+  Scenario: A month of nothing but estimates has no figure
+    Given successful runs whose every amount is an estimate
+    When the figure is read
+    Then it is refused with the amount and the reason, and is not a zero
+
+  # @test:TestAFeedsCostNamesTheEstimateItLeavesOut
+  # @test:TestNoChangeIsStatedAcrossALeftOutEstimate
+  # @test:TestADoorsSpendNamesItsEstimate
+  # @test:TestTheDoorsNameWhatIsNotInTheirSpend
+  # @test:TestTheRunsNotListedNameTheirEstimate
+  # @test:TestTheMeanOfARowOfEstimatesIsNoFigure
+  Scenario: Every figure that counts what it does not price says so
+    Given a cost by a business feed, by gateway door and by outcome, each with an estimate left out
+    When each is read
+    Then the estimate is named beside it
+
+  # @test:TestARunWithNoRowOnTheAIPageIsNamed
+  # @test:TestTheActionsColumnLosesNoRunAndPrintsNoZero
+  Scenario: No run is lost from the actions on the AI page
+    Given a run whose outcome was set by a call that is in no row of the table
+    When the AI page is read
+    Then the run is named under the table
+    And a row with no action has no cost per action
+
+  # @test:TestARefusedFigureKeepsTheActions
+  # @test:TestASettingThatCannotBeUsedKeepsTheActions
+  # @test:TestTheAIPageOpensOnAMonthTooLargeToAddUp
+  Scenario: A refused figure takes nothing else with it
+    Given a month whose amounts do not fit together, or a setting that cannot be used
+    When the AI page is read
+    Then the figure is refused with the reason and the actions are still counted
