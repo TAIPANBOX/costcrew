@@ -7,9 +7,11 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -215,5 +217,46 @@ func TestWatchFocusReadsTheFolderAgainOnItsInterval(t *testing.T) {
 	}
 	if !strings.Contains(lg.all(), "was not imported") {
 		t.Errorf("a failed import was not logged:\n%s", lg.all())
+	}
+}
+
+// What counts as a success has no flag, so the launcher must not clear what a
+// person saved for it: every start would put the default back (invariant 121).
+func TestTheLauncherKeepsWhichOutcomesCountAsASuccess(t *testing.T) {
+	st := openFocusStore(t)
+	db := st.DB()
+	f := FocusInput{Main: copyIntoDir(t, "testdata/tokenfuse-focus-runs-2026-10-14.csv")}
+	read := func(want ...string) {
+		t.Helper()
+		if err := ApplyFocusInput(db, f); err != nil {
+			t.Fatal(err)
+		}
+		got, err := SuccessOutcomes(db)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("after a start the outcomes that count are %q (%v), want %q", got, err, want)
+		}
+	}
+	read(DefaultSuccessOutcome)
+	if err := Save(db, "tokenfuse-focus", map[string]string{"path": "/elsewhere", SuccessOutcomesInput: "refunded, case_resolved"}); err != nil {
+		t.Fatal(err)
+	}
+	read("refunded", "case_resolved")
+	read("refunded", "case_resolved")
+	if conn, err := Load(db, "tokenfuse-focus"); err != nil || conn.Config["path"] != f.Main {
+		t.Errorf("the launcher's folder is not the one saved: %v %v", conn.Config, err)
+	}
+}
+
+func TestASuccessSettingThatCannotBeUsedIsAnError(t *testing.T) {
+	db := openFocusStore(t).DB()
+	if err := Save(db, "tokenfuse-focus", map[string]string{SuccessOutcomesInput: strings.Repeat("a,", 5000)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := SuccessOutcomes(db); !errors.Is(err, ErrSuccessOutcomes) {
+		t.Errorf("5000 outcomes read as %d with error %v, want ErrSuccessOutcomes", len(got), err)
+	}
+	db.Close()
+	if _, err := SuccessOutcomes(db); err == nil || errors.Is(err, ErrSuccessOutcomes) {
+		t.Errorf("a closed store reads as %v, want its own error and not a bad setting", err)
 	}
 }

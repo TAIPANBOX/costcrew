@@ -60,9 +60,9 @@ Feature: AI spend with an agent's name on it
     Then cost-per-outcome refuses, naming how many of those agents set
       none
 
-  @test:TestCostPerOutcomeReportsOnceAnyOutcomeExists
-  Scenario: cost-per-outcome reports once at least one outcome is tagged
-    Given a month on the AI desk where at least one call carries an
-      outcome
+  @test:TestCostPerOutcomeKPIReportsAfterTheFixtureImport
+  Scenario: cost-per-outcome reports once a run has succeeded
+    Given a month on the AI desk where at least one run ended with an
+      outcome that counts as a success
     When the KPI library is read
     Then cost-per-outcome reports a figure

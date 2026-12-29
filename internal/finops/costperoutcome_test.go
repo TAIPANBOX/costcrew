@@ -109,7 +109,7 @@ func TestCostPerOutcomeReportsOnceAnyOutcomeExists(t *testing.T) {
 	db := bareDB(t)
 	month := importFixture(t, db, false)
 
-	perOutcome, hasVal, withNone, total, err := finops.CostPerOutcome(db, month)
+	perOutcome, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, month)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestCostPerOutcomeCountsAnAgentWithCostAndNoOutcome(t *testing.T) {
 		Micros: 0, Blocked: true, Basis: "blocked",
 	})
 
-	perOutcome, hasVal, withNone, total, err := finops.CostPerOutcome(db, "2026-09")
+	perOutcome, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, "2026-09")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestCostPerOutcomeRefusesWithACountWhenNoOutcomeExists(t *testing.T) {
 	plantAICall(t, db, aiCallRow{Agent: "a1", Model: "claude-haiku-4-5", Day: "2026-09-05", Micros: 1_000_000})
 	plantAICall(t, db, aiCallRow{Agent: "a2", Model: "claude-haiku-4-5", Day: "2026-09-05", Micros: 2_000_000})
 
-	perOutcome, hasVal, withNone, total, err := finops.CostPerOutcome(db, "2026-09")
+	perOutcome, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, "2026-09")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestCostPerOutcomeRefusesOnAnEmptyMonth(t *testing.T) {
 	if err := connectors.EnsureFocusSchema(db); err != nil {
 		t.Fatal(err)
 	}
-	_, hasVal, withNone, total, err := finops.CostPerOutcome(db, "2026-09")
+	_, hasVal, withNone, total, err := finops.CostPerTaggedCall(db, "2026-09")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestCostPerOutcomeSumsMicrosExactlyNotCentsPerRow(t *testing.T) {
 			Micros: 3_500, Outcome: outcome,
 		})
 	}
-	perOutcome, hasVal, _, _, err := finops.CostPerOutcome(db, "2026-09")
+	perOutcome, hasVal, _, _, err := finops.CostPerTaggedCall(db, "2026-09")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,15 +278,14 @@ func TestCostPerOutcomeKPIReportsAfterTheFixtureImport(t *testing.T) {
 	if k.Blocked != "" {
 		t.Errorf("cost-per-outcome is still blocked after a real import: %q", k.Blocked)
 	}
-	// 17500 micros/outcome is 1.75 cents, which String() rounds to the
-	// nearest cent for display (Micros.String() only keeps four decimals
-	// under a cent): "0.02".
-	if !k.HasVal || k.Value != "0.02" {
-		t.Errorf("cost-per-outcome = %+v, want HasVal and Value \"0.02\"", k)
+	// 35,000 micros over the one run that succeeded, the escalated one's cost
+	// included: 3.5 cents, read as "0.04".
+	if !k.HasVal || k.Value != "0.04" || k.Unit != finops.PerRunUnit {
+		t.Errorf("cost-per-outcome = %+v, want 0.04 %s", k, finops.PerRunUnit)
 	}
-	if k.Note != "" {
+	if strings.Contains(k.Note, "agents that spent") {
 		t.Errorf("cost-per-outcome carries a Note %q with full coverage (both of the "+
-			"fixture's real agents tag an outcome); want no caveat", k.Note)
+			"fixture's real agents worked in a run with an outcome); want no caveat about agents", k.Note)
 	}
 }
 
@@ -403,7 +402,7 @@ func plantAICall(t *testing.T, db *sql.DB, row aiCallRow) {
 		(file_sha256, row_no, ts, day, team, agent, run_id, parent_run_id,
 		 provider, model, tokens_in, tokens_out, billed_microusd, blocked, basis,
 		 outcome, tool_calls)
-		VALUES ('planted-test',?,?,?,NULL,?,NULL,NULL,'Anthropic',?,0,0,?,?,?,?,NULL)`,
+		VALUES ('planted-test',?,?,?,NULL,?,'run-'||?1,NULL,'Anthropic',?,0,0,?,?,?,?,NULL)`,
 		rowNo, row.Day+"T00:00:00Z", row.Day, row.Agent, row.Model, row.Micros,
 		blockedInt, basis, outcome); err != nil {
 		t.Fatal(err)

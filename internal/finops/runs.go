@@ -342,6 +342,17 @@ type DoorSpend struct {
 	Door  string
 	Calls int
 	Cost  money.Micros
+	// Fallback is what those calls were priced at the gateway's fallback rate:
+	// in Calls and not in Cost (invariant 103).
+	Fallback money.Micros
+}
+
+// Spend is the door's cost as a person reads it, with what is not in it.
+func (d DoorSpend) Spend() string {
+	if d.Fallback == 0 {
+		return d.Cost.String()
+	}
+	return d.Cost.String() + " + " + d.Fallback.String() + " fallback-priced, not in spend"
 }
 
 // Label is the door as a person reads it.
@@ -378,7 +389,7 @@ func sortDoors(ds []DoorSpend) {
 // supplied it.
 func AIDoors(db *sql.DB, month string) ([]DoorSpend, error) {
 	rows, err := db.Query(`SELECT COALESCE(door,'`+connectors.DoorMain+`'), `+connectors.CallsSQL+`,
-			`+spendMicrosSQL+`
+			`+spendMicrosSQL+`, COALESCE(SUM(CASE WHEN `+connectors.FallbackPricedSQL+` THEN billed_microusd ELSE 0 END),0)
 		FROM ai_calls WHERE day LIKE ? GROUP BY 1`, month+"%")
 	if err != nil {
 		return nil, err
@@ -387,11 +398,9 @@ func AIDoors(db *sql.DB, month string) ([]DoorSpend, error) {
 	var out []DoorSpend
 	for rows.Next() {
 		var d DoorSpend
-		var micros int64
-		if err := rows.Scan(&d.Door, &d.Calls, &micros); err != nil {
+		if err := rows.Scan(&d.Door, &d.Calls, &d.Cost, &d.Fallback); err != nil {
 			return nil, err
 		}
-		d.Cost = money.Micros(micros)
 		out = append(out, d)
 	}
 	if err := rows.Err(); err != nil {

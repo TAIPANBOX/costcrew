@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/TAIPANBOX/costcrew/internal/connectors"
 	"github.com/TAIPANBOX/costcrew/internal/money"
 	"github.com/TAIPANBOX/costcrew/internal/world"
 )
@@ -31,7 +32,10 @@ type UnitOutcome struct {
 	Unit, Outcome string
 	Outcomes      int
 	AICost        money.Cents
-	PersonPer     float64
+	// Estimate is what the gateway priced at its fallback rate for the unit's
+	// teams: in no cost (invariant 103), while what it bought is in Outcomes.
+	Estimate  money.Micros
+	PersonPer float64
 }
 
 // AIPerOutcome is the unit's AI cost per outcome, in dollars.
@@ -142,10 +146,54 @@ func OutcomesByUnit(db *sql.DB, month string) ([]UnitOutcome, error) {
 		cost[unitOf[team]] += money.Cents(c)
 	}
 	crows.Close()
-	for i := range out {
-		out[i].AICost = cost[out[i].Unit]
+	if err := crows.Err(); err != nil {
+		return nil, err
 	}
-	return out, crows.Err()
+	estimate, err := fallbackByTeam(db, month)
+	if err != nil {
+		return nil, err
+	}
+	byUnit := map[string]money.Micros{}
+	for team, m := range estimate {
+		byUnit[unitOf[team]] += m
+	}
+	for i := range out {
+		out[i].AICost, out[i].Estimate = cost[out[i].Unit], byUnit[out[i].Unit]
+	}
+	return out, nil
+}
+
+// fallbackByTeam is what the gateway priced at its fallback rate this month,
+// by team. The daily ledger holds none of it.
+func fallbackByTeam(db *sql.DB, month string) (map[string]money.Micros, error) {
+	if has, err := aiCallsTableExists(db); err != nil || !has {
+		return nil, err
+	}
+	rows, err := db.Query(`SELECT COALESCE(team,''), SUM(billed_microusd) FROM ai_calls
+		WHERE day LIKE ? AND `+connectors.FallbackPricedSQL+` GROUP BY 1`, month+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]money.Micros{}
+	for rows.Next() {
+		var team string
+		var m money.Micros
+		if err := rows.Scan(&team, &m); err != nil {
+			return nil, err
+		}
+		out[team] = m
+	}
+	return out, rows.Err()
+}
+
+// outcomesLeftOut names the units' money that is in no cost, or "".
+func outcomesLeftOut(us []UnitOutcome) string {
+	var sum money.Micros
+	for _, u := range us {
+		sum += u.Estimate
+	}
+	return leftOut(sum)
 }
 
 // outcomeSummary is the cost per outcome across every unit that reports
@@ -178,4 +226,15 @@ func outcomeSummary(us []UnitOutcome) (perOutcome money.Micros, note string, ok 
 		"the same work by people alone averages %.2f. Widest and narrowest gap: %s.",
 		n, len(us), person/float64(n), strings.Join(parts, "; "))
 	return money.Micros(math.Round(per * 1e6)), note, true
+}
+
+// HasOutcomeFeed is whether the units' own outcomes are the month's
+// denominator, in place of the runs an agent tagged.
+func HasOutcomeFeed(db *sql.DB, month string) (bool, error) {
+	us, err := OutcomesByUnit(db, month)
+	if err != nil {
+		return false, err
+	}
+	_, _, ok := outcomeSummary(us)
+	return ok, nil
 }

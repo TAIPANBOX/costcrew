@@ -23,12 +23,29 @@ type KPI struct {
 	Name    string
 	Group   string
 	Value   string
+	Low     string // the lower end, when the figure is a range; Value is then the upper
+	Open    bool   // some of what it would count has no outcome or no price, so it may still move
 	Unit    string
 	Target  string
 	Meets   bool
 	HasVal  bool
 	Blocked string // why it cannot be computed, when it cannot
 	Note    string
+	LeftOut string // the money it does not hold, in a sentence; Note has it too
+	Was     string // the figure under the rule before, in a sentence, while both are shown
+}
+
+// Shown is the value as a person reads it: one figure, or a range.
+func (k KPI) Shown() string { return shownRange(k.Low, k.Value) }
+
+// ShownUnit is Shown with its unit.
+func (k KPI) ShownUnit() string { return withUnit(k.Shown(), k.Unit) }
+
+func withUnit(v, unit string) string {
+	if unit == "" || strings.HasPrefix(unit, "%") {
+		return v + unit
+	}
+	return v + " " + unit
 }
 
 // KPIs computes the library against whatever the console actually holds.
@@ -228,54 +245,11 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 				"nothing to compare an actual against. Accuracy against an unfrozen "+
 				"forecast is a number that improves whenever somebody edits the forecast."),
 	})
-	// C7-SPEC.md section 2: reports once any call on the AI desk this month
-	// carries x_outcome, refusing -- and naming the count of agents that
-	// spent and set none -- only when nothing does. Meets is left false even
-	// while reporting: the target is "trending down" and nothing here holds
-	// a PRIOR month's own figure to compare against, so claiming a trend
-	// either way would be exactly the invented number this file's own
-	// header warns against.
-	//
-	// Value and Unit are set ONLY when hasCPO: the /kpis page's own sort by
-	// value compares .Value as a plain string regardless of .HasVal, and
-	// this KPI was ALWAYS blocked before this step, Value at its Go zero
-	// value (""), tied with carbon-per-workload's own permanent "" and
-	// broken by insertion order. Setting Value to a real number even while
-	// blocked ("0.00") stopped being a tie with "" and silently reordered
-	// that page -- found by the parity gate comparing this step's own
-	// before and after captures, /kpis?sort=value&dir=asc line 68, the
-	// exact shape invariant 26 and the AI page's own history (this file's
-	// AttributionCoverage comment) already warn this gate catches.
-	perOutcome, hasCPO, cpoWithNone, cpoTotal, err := CostPerOutcome(db, period)
+	cpo, err := costPerOutcomeKPI(db, period)
 	if err != nil {
 		return nil, err
 	}
-	var cpoNote string
-	cpoValue, cpoUnit := "", ""
-	// A business outcome feed, where one is connected, is the denominator
-	// the gateway's per-call outcome tag stands in for: the units' own count
-	// of what they produced, not a count of calls.
-	if us, err := OutcomesByUnit(db, period); err != nil {
-		return nil, err
-	} else if per, note, ok := outcomeSummary(us); ok {
-		perOutcome, hasCPO, cpoWithNone = per, true, 0
-		cpoNote = note
-	}
-	if hasCPO && cpoNote != "" {
-		cpoValue, cpoUnit = perOutcome.String(), "USD/outcome"
-	} else if hasCPO {
-		cpoValue, cpoUnit = perOutcome.String(), "USD/outcome"
-		if cpoWithNone > 0 {
-			cpoNote = fmt.Sprintf("%d of %d agents that spent on the AI desk this month tagged no "+
-				"outcome; this figure covers only the cost of the ones that did.", cpoWithNone, cpoTotal)
-		}
-	}
-	add(KPI{
-		ID: "cost-per-outcome", Name: "Cost per business outcome", Group: "Unit economics",
-		Value: cpoValue, Unit: cpoUnit, Target: "trending down",
-		HasVal: hasCPO, Note: cpoNote,
-		Blocked: blockedIf(!hasCPO, costPerOutcomeRefusal(cpoWithNone, cpoTotal)),
-	})
+	add(cpo)
 	add(KPI{
 		ID: "carbon-per-workload", Name: "Carbon per workload", Group: "Sustainability",
 		Target: "trending down",
@@ -319,29 +293,58 @@ func blockedIf(cond bool, why string) string {
 	return ""
 }
 
-// costPerOutcomeRefusal is cost-per-outcome's own refusal text: the count
-// of agents that spent on the AI desk this month and tagged none, or, when
-// nothing has spent there at all, the SAME sentence this KPI carried
-// unconditionally before this step -- word for word, not merely in
-// substance. That case (total == 0) is exactly what a fresh install or a
-// generated-only estate still reaches (ai_calls exists, empty; no real
-// import has ever run), which is the one state parity/captures/golden was
-// captured from, so this KPI's own text stays byte-identical there and the
-// parity gate's "0 differing" holds. The count-of-agents wording below is
-// reachable only once real AI spend exists with nothing tagged -- a state
-// the OLD, unconditionally-blocked KPI could never have described either
-// way, so there is no prior text for it to stay identical to.
-func costPerOutcomeRefusal(withNone, total int) string {
-	if total == 0 {
-		return "the business metric this would divide by is not connected. A cost " +
-			"per outcome derived from a cost is not a unit economic, it is the same " +
-			"number wearing a denominator."
+// costPerOutcomeKPI is the cost of one successful run (invariant 121), or, where
+// the units report what they produced themselves, the cost of one of those: a
+// business outcome feed is the denominator an agent's own tag stands in for.
+//
+// Meets stays false while it reports: the target is "trending down" and the
+// library reads one month. Value and Unit stay empty while it refuses, because
+// /kpis sorts on Value whether there is one or not. Value is the upper end of
+// the range, so what sorts or parses it reads the figure that leaves no money
+// out.
+func costPerOutcomeKPI(db *sql.DB, period string) (KPI, error) {
+	k := KPI{ID: "cost-per-outcome", Name: "Cost per business outcome", Group: "Unit economics", Target: "trending down"}
+	us, err := OutcomesByUnit(db, period)
+	if err != nil {
+		return k, err
 	}
-	return fmt.Sprintf("no call on the AI desk this month carries an outcome (x_outcome); "+
-		"%d of %d agents that spent this month set none. A cost per outcome derived from a "+
-		"cost with nothing counted is not a unit economic, it is the same number wearing a "+
-		"denominator.", withNone, total)
+	if per, note, ok := outcomeSummary(us); ok {
+		k.Value, k.Unit, k.HasVal = per.String(), "USD/outcome", true
+		k.LeftOut = outcomesLeftOut(us)
+		k.Open, k.Note = k.LeftOut != "", strings.TrimSpace(note+" "+k.LeftOut)
+		return k, nil
+	}
+	o, err := Outcomes(db, period)
+	if err != nil {
+		if k.Blocked = OutcomesRefusal(err); k.Blocked != "" {
+			return k, nil
+		}
+		return k, err
+	}
+	if k.Was, err = PreviousRule(db, period, o.Estimate); err != nil {
+		return k, err
+	}
+	if !o.HasVal() {
+		if k.Blocked = o.NoFigure(); o.AgentsSpent == 0 && o.Failed == 0 && o.Successful == 0 {
+			k.Blocked = noOutcomeSource
+		}
+		return k, nil
+	}
+	k.HasVal, k.Unit, k.Open = true, PerRunUnit, !o.Closed()
+	k.Low, k.Value = o.Range()
+	k.LeftOut = o.LeftOut()
+	k.Note = strings.TrimSpace(o.Rule() + " " + o.Gap())
+	if o.AgentsNone > 0 {
+		k.Note += fmt.Sprintf(" %d of %d agents that spent this month worked in no run with an outcome.", o.AgentsNone, o.AgentsSpent)
+	}
+	return k, nil
 }
+
+// noOutcomeSource is the refusal of a store no gateway export was ever read
+// into, the state parity/captures/golden holds: the text there stays as it was.
+const noOutcomeSource = "the business metric this would divide by is not connected. A cost " +
+	"per outcome derived from a cost is not a unit economic, it is the same " +
+	"number wearing a denominator."
 
 // KPICounts is the header: how many report, how many refuse, how many meet.
 func KPICounts(ks []KPI) (reporting, blocked, meeting int) {
@@ -418,11 +421,19 @@ type ExecutiveFigure struct {
 	// Numeric collapses a real cost-per-outcome of 0.02 to "0.0", which is
 	// exactly the "reads as a zero" fault invariant 47 exists to refuse.
 	PrevValue   string
+	PrevUnit    string // the previous period's own unit: another one is another rule
 	PrevBlocked string // the previous period's own refusal, when PrevHasVal is false
 
 	Delta    float64
-	HasDelta bool // true only when THIS period and the previous one both have a value
+	HasDelta bool // true only when both periods have a value and the two can be compared
+	// NoDelta says why two values have no difference: they were counted by
+	// different rules, or one is still a range. Either would read as a change in
+	// spending that nobody made (invariant 121).
+	NoDelta string
 }
+
+// Prev is the previous period's value with its unit.
+func (f ExecutiveFigure) Prev() string { return withUnit(f.PrevValue, f.PrevUnit) }
 
 // Executive is the four figures the executive pack shows, C8-SPEC.md
 // section 2. period is the period the figures are FOR: the last COMPLETE
@@ -471,14 +482,22 @@ func Executive(db *sql.DB) (figures []ExecutiveFigure, period, previous string, 
 			if pk.HasVal {
 				if n, perr := strconv.ParseFloat(pk.Value, 64); perr == nil {
 					f.PrevHasVal = true
-					f.PrevValue = pk.Value
+					f.PrevValue, f.PrevUnit = pk.Shown(), pk.Unit
 					f.PrevNumeric = n
 				}
 			}
 		}
 		if k.HasVal && f.PrevHasVal {
-			f.Delta = f.Numeric - f.PrevNumeric
-			f.HasDelta = true
+			switch pk, _ := kpiByID(prev, id); {
+			case pk.Unit != k.Unit:
+				f.NoDelta = "the two periods are counted by different rules"
+			case pk.LeftOut != "" || k.LeftOut != "":
+				f.NoDelta = "a month leaves out an amount priced at the gateway's fallback rate, so a difference could be that and not spending"
+			case pk.Open || k.Open:
+				f.NoDelta = "a range is still open, so a difference could be outcomes nobody set and not spending"
+			default:
+				f.Delta, f.HasDelta = f.Numeric-f.PrevNumeric, true
+			}
 		}
 		figures = append(figures, f)
 	}
@@ -648,6 +667,9 @@ func unitEconomics(db *sql.DB, period string) Capability {
 		c.Evidence = fmt.Sprintf("%d units report a business outcome for %s; AI cost per outcome %s "+
 			"across them, each unit beside the cost of the same work done by people alone.",
 			len(us), period, per)
+		if out := outcomesLeftOut(us); out != "" {
+			c.Evidence += " " + out
+		}
 		c.Next = "Hold each unit's cost per outcome to a target month by month, so a rise is " +
 			"read as a decision rather than found in the bill."
 	}

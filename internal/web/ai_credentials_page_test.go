@@ -29,7 +29,7 @@ func importExportsWeb(t *testing.T, admin *harness, edit func(name, body string)
 		if edit != nil {
 			body = edit(n, body)
 		}
-		if err := os.WriteFile(filepath.Join(dir, n), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(n)), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

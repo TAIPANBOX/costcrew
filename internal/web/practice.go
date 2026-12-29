@@ -210,11 +210,20 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	// for this month: real rows from a connector like tokenfuse-focus
 	// replace the fixture entirely once they exist, rather than sitting
 	// beside it, which is what refusal 1 in the reader itself guarantees.
-	rows, hasOutcomes, err := finops.AIUnits(s.db, month)
+	// The runs once, for the table's Actions and for the figure below it. A month
+	// or a setting the figure cannot be made of refuses the figure alone.
+	outcomes, err := finops.Outcomes(s.db, month)
+	outcomesRefused := finops.OutcomesRefusal(err)
+	if err != nil && outcomesRefused == "" {
+		http.Error(w, "store unavailable", http.StatusInternalServerError)
+		return
+	}
+	table, err := finops.AIUnits(s.db, month, outcomes)
 	if err != nil {
 		http.Error(w, "store unavailable", http.StatusInternalServerError)
 		return
 	}
+	rows, hasOutcomes := table.Units, table.Tagged
 	// The month's admitted calls by the price the gateway settled them at
 	// (invariant 103). A month whose every call was priced off the book has
 	// no row in the ledger and is still a month of real calls.
@@ -244,7 +253,17 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var blockedBy []finops.ReasonCount
 	var warn finops.IdentityWarn
 	var pii finops.PIILetThrough
+	var previousRule string
+	fromFeed := false
 	if real {
+		if previousRule, err = finops.PreviousRule(s.db, month, outcomes.Estimate); err != nil {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
+		if fromFeed, err = finops.HasOutcomeFeed(s.db, month); err != nil {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
 		if pii, err = finops.PIIFindings(s.db, month); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
@@ -316,8 +335,14 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		Warn        finops.IdentityWarn
 		Basis       finops.PriceBasis
 		PII         finops.PIILetThrough
+
+		Outcomes                      finops.RunOutcomes
+		OutcomesRefused, PreviousRule string
+		ActionsNote                   string
+		FromFeed                      bool
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
-		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii})
+		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
+		outcomes, outcomesRefused, previousRule, table.ActionsNote(), fromFeed})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are
@@ -338,7 +363,14 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	var runs []finops.RunRow
 	var doors []finops.DoorSpend
+	var outcomes finops.RunOutcomes
+	var outcomesRefused string
 	if real {
+		outcomes, err = finops.Outcomes(s.db, month)
+		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
 		if runs, err = finops.AIRuns(s.db, month); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
@@ -349,11 +381,12 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sum := finops.SummarizeRuns(runs)
-	var restCost money.Micros
+	var restCost, restFallback money.Micros
 	rest := 0
 	if len(runs) > runsShown {
 		for _, x := range runs[runsShown:] {
 			restCost += x.Cost
+			restFallback += x.FallbackCost
 		}
 		rest = len(runs) - runsShown
 		runs = runs[:runsShown]
@@ -367,7 +400,14 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		Rest     int
 		RestCost money.Micros
 		Doors    []finops.DoorSpend
-	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors})
+
+		RestFallback money.Micros
+
+		Outcomes        finops.RunOutcomes
+		OutcomeRows     []finops.OutcomeRow
+		OutcomesRefused string
+	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors, restFallback,
+		outcomes, outcomes.Table(), outcomesRefused})
 }
 
 // thousands groups a large count so a reader can tell a million from ten.

@@ -1,72 +1,54 @@
-# Cost per outcome: counting outcomes the way verdryx counts them
+# Cost per outcome: counted by runs, as TokenFuse and verdryx count it
 
-A design note, not a feature. Nothing described here is built. `@claude`
-2026-11-23.
+An agent sets an outcome on a call (`x_outcome`). What succeeds or fails is the run. From v0.13.0 CostCrew counts runs;
+until v0.12 it counted tagged calls, and an agent that tagged each step of a case made its figure cheaper without doing
+more work.
 
-## Where it stands
+## The figure
 
-The KPI `cost-per-outcome` (`internal/finops/kpi.go`, computed by
-`finops.CostPerOutcome` in `internal/finops/ai.go`) already reads real
-outcome tags. The TokenFuse FOCUS export carries `x_outcome` on a call, the
-`tokenfuse-focus` reader stores it in `ai_calls.outcome`, and the KPI divides
-the month's AI spend by the number of outcomes. On the generated estate there
-is no `ai_calls` row, so the KPI refuses, which is what the README's "no
-business metric is connected" describes. On an installation that imports a
-TokenFuse export whose agents tag outcomes, it reports a figure.
+```
+lower = money of every run that ended with an outcome / runs that succeeded
+upper = all of the month's AI spend                   / runs that succeeded
+```
 
-The figure and verdryx's do not count the same thing.
+- A run that failed is in both: the attempts that failed are part of what a success cost.
+- A run succeeded when its last outcome is one of `success_outcomes`, a setting of the TokenFuse FOCUS export connector.
+  Empty means `case_resolved`.
+- The two are one figure once every run has an outcome.
+- A run with no outcome that did in fact succeed would lower both. The range shows how much money is unexplained; it is
+  not an interval the true figure must lie in.
+- With no successful run there is no figure, and the reason is printed in its place.
+- An amount the gateway priced at its fallback rate is an estimate and is in neither. Its run is still a run, so the figure is
+  too low by it, and every page that shows the figure names the amount. A month of nothing but estimates has no figure.
 
-| | costcrew today | verdryx `cost_per_outcome` (`verdryx/costper.py`) |
-|---|---|---|
-| unit of work | a tagged CALL | a RUN (`run_id`) |
-| a run that tags `escalated`, then `case_resolved` | two outcomes | one outcome, `case_resolved` (the last non-empty tag in `step` order) |
-| a run that never tags | its cost is in the numerator, it adds nothing to the denominator | one record under `(untagged)`, its cost included |
-| a Breaker-blocked call | not spend, counted | not spend, counted |
-| per outcome label | one pooled figure | one figure per label plus `overall` |
+On TokenFuse's published trace (`internal/finops/testdata/parity`) five runs succeeded, two did not and one set no outcome:
+6.432249 / 5 = 1.29 and 6.527752 / 5 = 1.31, where the rule before gave 0.73.
 
-So an agent that tags each step of a case lowers costcrew's figure without
-doing any more work, while verdryx's stays put. The two pages a person reads
-for the same agents can disagree by a factor of the number of tagged steps.
+## The last outcome of a run
 
-## Proposal
+| rows | which one is last |
+|---|---|
+| one gateway door, with `x_step` | the highest step; the time when one step is written twice |
+| rows from an export before 1.38, no `x_step` | the latest time |
+| two doors, or rows with and without a step in one run | the last outcome of each, then the latest time |
+| two different outcomes at one instant | neither: the run is `(ambiguous)` |
 
-Reduce `ai_calls` per run inside costcrew, by verdryx's rule, rather than
-import verdryx's report:
+## Beside TokenFuse and verdryx
 
-1. Group the month's calls by `run_id`. A run's outcome is its LAST non-empty
-   `outcome`, ordered by the call's instant (`ts`) and then by row number, the
-   closest the FOCUS export comes to tokenfuse's `step`: the export carries no
-   step column. Two tagged calls of one run in the same instant with
-   different tags are a tie; the run is counted under `(ambiguous)` and named,
-   never decided by row order alone.
-2. Every call of a run folds into the run, tagged or not, blocked calls as
-   counted-not-spend, exactly as now.
-3. A run with no tag is one `(untagged)` unit. Its cost stays in the overall
-   numerator and it is the coverage caveat the KPI already prints.
-4. A call with no `run_id` (an export from before runs were stamped) keeps
-   today's per-call rule, and the KPI says how many such calls it counted.
-5. The KPI keeps one pooled figure for the library; the AI page adds the
-   per-label table verdryx prints, from the same reduction.
+The table on /ai/runs has the rows of `tokenfuse outcomes`: runs, calls, refused calls and cost for each outcome, a refused
+call counted as a call and never as money. Four differences are deliberate:
 
-Why not import verdryx's output: it would add a second reader of the same
-trace and a second place where the reduction lives, and the two would drift.
-The rule is short enough to hold in both places and be checked against each
-other.
+- a month is a month: a run that crosses its end is in both months, with each one's part;
+- a call priced at the gateway's fallback rate is an estimate, shown apart and left out of the cost, because CostCrew's costs
+  are held against bills. TokenFuse and verdryx add it to theirs, so on a month with such calls the three figures differ: four
+  successful runs, one of 1.00 by the price list and three of 5.00 by the fallback rate, are 4.00 a run there and 0.25 here,
+  with 15.00 named as left out;
+- two different outcomes at one instant are `(ambiguous)` when no step orders them;
+- a run seen at two gateway doors is one run here. TokenFuse reads one door's trace at a time, so there it is one run in each.
 
-## How it would be held
+## What it is not
 
-- A fixture trace with a run that tags twice, a run that never tags, a
-  blocked call and a call without a run id, with the expected per-label table
-  written by hand from verdryx's rule, run through costcrew's reduction (a
-  test that is red on today's per-call count).
-- The same fixture run through verdryx (`verdryx cost-per-outcome`) once, its
-  output committed beside it as the agreed answer, so a change to either side
-  that breaks agreement is visible in a diff.
-- A teeth case that counts per call again and one that orders by row number
-  without the instant.
+An outcome is what the agent says happened. A business outcome feed, where one is connected, is counted instead of it, and
+the KPI's note says which of the two it is.
 
-## What it would not do
-
-It does not make an outcome a business metric. A tag is what the agent says
-happened. Revenue or a resolved ticket measured outside the agent is a
-separate connector, and the KPI's caveat should keep saying which one it is.
+The rules, with their edges and tests, are [invariant 121](invariants/121.md).

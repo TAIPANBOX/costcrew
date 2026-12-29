@@ -479,13 +479,22 @@ func runKPIsTool(_ context.Context, db, _ *sql.DB, args json.RawMessage) (string
 	for _, k := range ks {
 		if k.Blocked != "" {
 			fmt.Fprintf(&b, "%-28s refuses: %s\n", k.Name, k.Blocked)
+			if k.Was != "" {
+				fmt.Fprintf(&b, "  %s\n", k.Was)
+			}
 			continue
 		}
 		meets := "meets"
 		if !k.Meets {
 			meets = "misses"
 		}
-		fmt.Fprintf(&b, "%-28s %s%s (target %s, %s)\n", k.Name, k.Value, k.Unit, k.Target, meets)
+		fmt.Fprintf(&b, "%-28s %s (target %s, %s)\n", k.Name, k.ShownUnit(), k.Target, meets)
+		if k.Was != "" || k.Open {
+			fmt.Fprintf(&b, "  %s\n", k.Note)
+		}
+		if k.Was != "" {
+			fmt.Fprintf(&b, "  %s\n", k.Was)
+		}
 	}
 	return b.String(), nil
 }

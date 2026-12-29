@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-2017-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2112-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -163,10 +163,11 @@ where everything reports a number is one where several of them are invented. The
 refusal it will not talk around is per-agent AI spend: a generated charge carries
 a model and a workload, never an agent, and that becomes answerable only when the
 calls go through TokenFuse with an agent id. Cost per outcome computes once an
-import carries tagged outcomes. It counts each tagged call as one outcome,
-where verdryx counts a run once under its last tag; how the two would agree is
-a design note, [docs/cost-per-outcome-from-verdryx.md](docs/cost-per-outcome-from-verdryx.md),
-and is not built.
+import holds a run that succeeded. It is counted by runs, as TokenFuse and
+verdryx count them: what every run with an outcome cost, the failed ones
+included, over the runs that succeeded. While some runs have no outcome it is a
+range, 1.29 to 1.31 on TokenFuse's published trace. The rule is in
+[docs/cost-per-outcome-from-verdryx.md](docs/cost-per-outcome-from-verdryx.md).
 
 ## Who decides what
 
@@ -881,9 +882,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 2017 tests, 33 packages
+go test ./...                        # 2112 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 724 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 835 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```

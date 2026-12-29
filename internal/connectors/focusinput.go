@@ -121,10 +121,19 @@ func CheckFocusInput(f FocusInput) (FocusInput, error) {
 
 // ApplyFocusInput saves the command line's folders on the connector, in
 // place of whatever was saved on its page: the launcher's configuration is
-// the one a restart comes back to.
+// the one a restart comes back to. What counts as a success is not a folder and
+// has no flag, so what was saved for it stays (invariant 121).
 func ApplyFocusInput(db *sql.DB, f FocusInput) error {
-	return Save(db, "tokenfuse-focus", map[string]string{"path": f.Main, OpenAIPathInput: f.OpenAI,
-		BedrockPathInput: f.Bedrock})
+	cfg := map[string]string{"path": f.Main, OpenAIPathInput: f.OpenAI,
+		BedrockPathInput: f.Bedrock}
+	saved, err := Load(db, "tokenfuse-focus")
+	if err != nil {
+		return err
+	}
+	if v := saved.Config[SuccessOutcomesInput]; v != "" {
+		cfg[SuccessOutcomesInput] = v
+	}
+	return Save(db, "tokenfuse-focus", cfg)
 }
 
 // ImportFocus reads the folders once, as the command line's import, and

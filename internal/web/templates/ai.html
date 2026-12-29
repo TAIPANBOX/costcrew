@@ -21,7 +21,7 @@
 <div class="panel">
   <h2>Price and volume, separated</h2>
   <div class="body">
-    <p class="note">Actions are {{if .HasOutcomes}}the count of outcomes tagged by the calling agents themselves{{else}}derived from tokens at a fixed ratio, and labelled as derived{{end}}. A per-action figure invented from a dollar amount is not a measurement, and this page will not print one as though it were.</p>
+    <p class="note">Actions are {{if .HasOutcomes}}the runs that ended with an outcome, counted from the outcomes tagged by the calling agents themselves: each run once, in the row of the team and model whose call set its last outcome{{else}}derived from tokens at a fixed ratio, and labelled as derived{{end}}. A per-action figure invented from a dollar amount is not a measurement, and this page will not print one as though it were.</p>
   </div>
   <div class="scroll">
   <table>
@@ -36,15 +36,28 @@
         <td class="num">{{.Cost}}</td>
         <td class="num">{{.PerMillion}}</td>
         <td class="num">{{.Actions}}{{if .Deflected}}<span class="sub">{{.Deflected}} deflected</span>{{end}}</td>
-        <td class="num">{{.PerAction}}</td>
+        <td class="num">{{if .Actions}}{{.PerAction}}{{else}}—{{end}}</td>
       </tr>
     {{end}}
     </tbody>
   </table>
   </div>
+  {{- if .ActionsNote}}<div class="body"><p class="note">{{.ActionsNote}}</p></div>{{end}}
 </div>
 
 {{if .Real}}
+<div class="panel" id="cost-per-outcome">
+  <h2>Cost per successful run</h2>
+  <div class="body">
+    {{if .OutcomesRefused}}<p>No figure: {{.OutcomesRefused}}</p>
+    {{else if .Outcomes.HasVal}}<p><strong>{{.Outcomes.Shown}} USD per successful run</strong>. {{.Outcomes.Rule}}</p>
+    {{with .Outcomes.Gap}}<p>{{.}}</p>{{end}}
+    {{else}}<p>No figure: {{.Outcomes.NoFigure}}</p>{{end}}
+    {{if .FromFeed}}<p class="note">The KPI page divides by the units' own business outcomes instead, because this console has a feed of them.</p>{{end}}
+    {{if .PreviousRule}}<p class="note">{{.PreviousRule}}</p>{{end}}
+    <p class="note">A run's outcome is the last one its calls set. {{if .Outcomes.Success}}A run succeeded when that is {{range $i, $s := .Outcomes.Success}}{{if $i}} or {{end}}<code>{{$s}}</code>{{end}}, which the <a href="/connectors/tokenfuse-focus">connector</a> sets. {{end}}<a href="/ai/runs#outcomes">Every outcome, with its runs and what they cost</a>.</p>
+  </div>
+</div>
 <div class="panel">
   <h2>By agent</h2>
   <div class="body">

@@ -1,0 +1,10 @@
+Published by TokenFuse; copied byte for byte. Do not edit: a new copy comes with its new commit and hashes.
+The rules a reader keeps are in the README.md beside the originals.
+
+repository: https://github.com/TAIPANBOX/tokenfuse
+commit: f2faf75b0e7e6887f1438d20c09df9f8571bfde8
+path: contracts/fixtures/outcomes
+
+sha256 of each file:
+c4b9e974cce460f569721d80a5dfc133bf93a1eeec04935b1dc3d686d7e77057  export-default.csv
+1d548ba09ec4929d0d089f4d17793460ef636ef8cb90de913d0712c15191c351  expected.json

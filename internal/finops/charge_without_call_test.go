@@ -75,7 +75,7 @@ func counted(t *testing.T, db *sql.DB) (calls map[string]string, money map[strin
 	outcomes, err := finops.OutcomeCountsByAgent(db, stepMonth)
 	fail(err)
 	calls["tagged calls"] = fmt.Sprint(outcomes)
-	units, _, err := finops.AIUnits(db, stepMonth)
+	units, _, err := aiUnits(db, stepMonth)
 	fail(err)
 	for _, u := range units {
 		calls["unit "+u.Team+u.Model] = fmt.Sprint(u.Actions, u.Tokens)
@@ -160,7 +160,7 @@ func TestAChargeIsNotARunsLastCall(t *testing.T) {
 func TestCostPerOutcomeKeepsAChargeAndCountsItsTagOnce(t *testing.T) {
 	check := func(what string, db *sql.DB, none, total int) {
 		t.Helper()
-		per, has, agentsNone, agentsTotal, err := finops.CostPerOutcome(db, stepMonth)
+		per, has, agentsNone, agentsTotal, err := finops.CostPerTaggedCall(db, stepMonth)
 		if err != nil {
 			t.Fatal(err)
 		}

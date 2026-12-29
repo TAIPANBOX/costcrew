@@ -91,7 +91,7 @@ func TestUnitEconAIPacketNamesCostPerOutcomeFromTheFixture(t *testing.T) {
 		t.Errorf("packet does not carry the unit-economics header:\n%s", p)
 	}
 	// The per-agent figure itself is TestUnitEconAIPacketNamesAgentsWithCostAndNoOutcome's
-	// own property (strings.Count(p, " per outcome (n=")): a plain
+	// own property (strings.Count(p, " per successful run (")): a plain
 	// strings.Contains(p, "per outcome") here would pass on the section
 	// header alone ("Unit economics, cost per outcome (%s)") even if no
 	// agent line ever rendered, so it is not repeated as a no-op check.
@@ -131,11 +131,9 @@ func TestUnitEconAIPacketNamesAgentsWithCostAndNoOutcome(t *testing.T) {
 		t.Errorf("packet does not carry tagged-agent's own per-outcome figure:\n%s", p)
 	}
 	// The untagged agent must not get an invented per-outcome FIGURE of its
-	// own: exactly one data line carries " per outcome (n=" -- the
-	// section's own header also contains the bare words "cost per outcome",
-	// which is why this checks the figure's own shape rather than counting
-	// the phrase.
-	if n := strings.Count(p, " per outcome (n="); n != 1 {
+	// own: exactly one data line carries " per successful run (",
+	// the figure's own shape.
+	if n := strings.Count(p, " per successful run ("); n != 1 {
 		t.Errorf("packet carries %d per-outcome figures, want exactly 1 (tagged-agent's own): "+
 			"a second would mean one was invented for the untagged agent:\n%s", n, p)
 	}
@@ -335,7 +333,7 @@ func plantAICallRow(t *testing.T, db *sql.DB, row plantedAIRow) {
 		(file_sha256, row_no, ts, day, team, agent, run_id, parent_run_id,
 		 provider, model, tokens_in, tokens_out, billed_microusd, blocked, basis,
 		 outcome, tool_calls)
-		VALUES ('planted-test',?,?,?,NULL,?,NULL,NULL,'Anthropic',?,0,0,?,0,'settled',?,NULL)`,
+		VALUES ('planted-test',?,?,?,NULL,?,'run-'||?1,NULL,'Anthropic',?,0,0,?,0,'settled',?,NULL)`,
 		plantedAIDeskRowNo, row.Day+"T00:00:00Z", row.Day, row.Agent, row.Model, row.Micros, outcome); err != nil {
 		t.Fatal(err)
 	}

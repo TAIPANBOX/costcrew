@@ -95,10 +95,8 @@ func plantRealAIAttribution(t *testing.T, h *harness, period string) {
 }
 
 // plantCostPerOutcomeCall gives cost-per-outcome a real, KNOWN value for
-// one month: one ai_calls row, not blocked, carrying an outcome (the
-// property CostPerOutcome/OutcomeCountsByAgent actually count), so
-// perOutcome is exactly billedMicros (one call, one outcome, no division
-// remainder). billedMicros=20000 is $0.02, chosen because it is the exact
+// one month: one run of one call that succeeded (invariant 121), so the
+// figure is exactly billedMicros. billedMicros=20000 is $0.02, chosen because it is the exact
 // figure this invariant's own PR review found rendering as "0.0" -- under
 // 10000 micros' own boundary in money.Micros.String() would print four
 // decimals instead of two and prove a different thing.
@@ -106,10 +104,10 @@ func plantCostPerOutcomeCall(t *testing.T, h *harness, month, fileTag string, bi
 	t.Helper()
 	day := month + "-10"
 	if _, err := h.st.DB().Exec(`INSERT INTO ai_calls
-		(file_sha256, row_no, ts, day, agent, model, tokens_in, tokens_out,
+		(file_sha256, row_no, ts, day, run_id, agent, model, tokens_in, tokens_out,
 		 billed_microusd, blocked, basis, outcome)
-		VALUES (?, 1, ?, ?, 'agent://costcrew.test/costcrew/investigator-aws', 'claude-haiku-4-5',
-		        100, 50, ?, 0, 'settled', 'case_resolved')`,
+		VALUES (?1, 1, ?2, ?3, 'run-'||?1, 'agent://costcrew.test/costcrew/investigator-aws', 'claude-haiku-4-5',
+		        100, 50, ?4, 0, 'settled', 'case_resolved')`,
 		fileTag, day+"T12:00:00Z", day, billedMicros); err != nil {
 		t.Fatal(err)
 	}

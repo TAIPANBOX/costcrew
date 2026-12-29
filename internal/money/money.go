@@ -335,3 +335,22 @@ func (m Micros) String() string {
 	}
 	return s
 }
+
+// Plus is m+o, or false when the sum does not fit in 64 bits: a total this
+// console cannot hold is refused, never wrapped (invariant 99).
+func (m Micros) Plus(o Micros) (Micros, bool) {
+	t := m + o
+	if (o > 0 && t < m) || (o < 0 && t > m) {
+		return 0, false
+	}
+	return t, true
+}
+
+// Exact renders all six decimals, for two amounts that String shows as one.
+func (m Micros) Exact() string {
+	sign, v := "", uint64(m)
+	if m < 0 {
+		sign, v = "-", -v
+	}
+	return fmt.Sprintf("%s%d.%06d", sign, v/1_000_000, v%1_000_000)
+}
