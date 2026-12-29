@@ -179,3 +179,14 @@ func outcomeSummary(us []UnitOutcome) (perOutcome money.Micros, note string, ok 
 		n, len(us), person/float64(n), strings.Join(parts, "; "))
 	return money.Micros(math.Round(per * 1e6)), note, true
 }
+
+// HasOutcomeFeed is whether the units' own outcomes are the month's
+// denominator, in place of the runs an agent tagged.
+func HasOutcomeFeed(db *sql.DB, month string) (bool, error) {
+	us, err := OutcomesByUnit(db, month)
+	if err != nil {
+		return false, err
+	}
+	_, _, ok := outcomeSummary(us)
+	return ok, nil
+}

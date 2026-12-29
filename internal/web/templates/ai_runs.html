@@ -16,6 +16,36 @@
   {{if gt (len .Doors) 1}}<div class="tile"><div class="k">Two doors</div><div class="v {{if .Sum.Crossed}}up{{end}}">{{.Sum.Crossed}}</div><div class="s">runs that spent through both</div></div>{{end}}
 </div>
 
+<div class="panel" id="outcomes">
+  <h2>By outcome</h2>
+  <div class="body">
+    {{if .OutcomesRefused}}<p>No table: {{.OutcomesRefused}}</p>{{else}}
+    <p class="note">Each run once, under the last outcome its calls set. Within one gateway door the step on the row says which was last; between two doors, or on rows from an export without steps, the time does. A call the gateway refused counts as a call and costs nothing. Fallback-priced amounts are estimates, shown apart.</p>
+    {{if .Outcomes.HasVal}}<p>One successful run cost <strong>{{.Outcomes.Shown}}</strong>. {{.Outcomes.Rule}} {{.Outcomes.Gap}}</p>{{else}}<p>{{.Outcomes.NoFigure}}</p>{{end}}
+    {{if .Outcomes.Crossed}}<p class="note">{{.Outcomes.Crossed}} {{plural .Outcomes.Crossed "run has" "runs have"}} calls or charges in another month too: here is what they did and cost in this one, and the outcome they had reached in it.</p>{{end}}
+    {{if .Outcomes.ChargeOnly}}<p class="note">{{.Outcomes.ChargeOnly}} {{plural .Outcomes.ChargeOnly "run has" "runs have"}} only a charge this month and no call: its cost is here, and the run is counted in the month of its calls.</p>{{end}}{{end}}
+  </div>
+  {{if .OutcomeRows}}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Outcome</th><th class="num">Runs</th><th class="num">Calls</th><th class="num">Refused</th><th class="num">Cost</th><th class="num">Mean per run</th></tr></thead>
+    <tbody>
+    {{range .OutcomeRows}}
+      <tr>
+        <td>{{if eq .Kind 0}}<code>{{.Name}}</code>{{else}}{{.Name}}{{end}}<span class="sub">{{.Meaning}}</span></td>
+        <td class="num">{{.Runs}}</td>
+        <td class="num">{{.Calls}}</td>
+        <td class="num">{{.Blocked}}</td>
+        <td class="num">{{.Cost}}{{if .Estimate}}<span class="sub">+ {{.Estimate}} fallback-priced, not in this cost</span>{{end}}</td>
+        <td class="num">{{if .Runs}}{{.Mean}}{{else}}—{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
+</div>
+
 <div class="panel">
   <h2>By run</h2>
   <div class="body">

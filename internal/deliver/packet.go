@@ -1092,12 +1092,11 @@ func aiSpendSection(db *sql.DB) string {
 	return b.String()
 }
 
-// unitEconomicsSection is unit-econ-ai's own packet: cost per outcome per
-// agent, for every agent with at least one x_outcome-tagged call this
-// month, and one sentence naming every agent that spent and tagged none --
-// said plainly rather than a cost per outcome invented for it. Omitted
-// entirely until real AI spend has landed, the same convention as
-// aiSpendSection above.
+// unitEconomicsSection is unit-econ-ai's own packet: what one successful run
+// cost each agent (invariant 121), the figure under the rule before beside it,
+// and one sentence naming every agent that spent and set no outcome. The
+// outcomes themselves are text from a file and are not in it. Omitted until
+// real AI spend has landed, as aiSpendSection above.
 func unitEconomicsSection(db *sql.DB) string {
 	if ActivePolicy().Aggregates() {
 		return "" // cost per outcome is read per agent: a row for each
@@ -1110,36 +1109,64 @@ func unitEconomicsSection(db *sql.DB) string {
 	if err != nil || len(byAgent) == 0 {
 		return ""
 	}
+	o, err := finops.Outcomes(db, month)
+	if err != nil {
+		if why := finops.OutcomesRefusal(err); why != "" {
+			return fmt.Sprintf("Unit economics, cost per outcome (%s)\n  refused, %s\n", month, why)
+		}
+		return ""
+	}
 	counts, err := finops.OutcomeCountsByAgent(db, month)
 	if err != nil {
 		return ""
 	}
+	parts := map[string]finops.AgentOutcomes{}
+	for _, a := range o.Agents {
+		parts[a.Agent] = a
+	}
 
-	var withOutcome []string
-	var noOutcome []string
+	var lines, noOutcome []string
+	changed := false
 	for _, r := range byAgent {
 		if !r.Spent() {
 			continue // nothing spent; not a gap, nothing to divide either
 		}
+		a := parts[r.Agent]
+		tail := a.Counts() + "; " + r.Cost.String() + " total"
 		if n := counts[r.Agent]; n > 0 {
-			perOutcome := money.Micros(int64(r.Cost) / int64(n))
-			withOutcome = append(withOutcome, fmt.Sprintf("  %-56s %8s per outcome (n=%d, %s total)\n",
-				r.Agent, perOutcome, n, r.Cost))
-		} else {
+			tail += fmt.Sprintf("; previous rule %s per tagged call, n=%d", money.Micros(int64(r.Cost)/int64(n)), n)
+			changed = true
+		} else if a.Successful+a.Failed+a.Ambiguous == 0 {
 			noOutcome = append(noOutcome, r.Agent)
+			continue
 		}
+		figure := "no successful run"
+		if a.HasVal() {
+			figure = a.Shown() + " per successful run"
+		}
+		lines = append(lines, fmt.Sprintf("  %-56s %s (%s)\n", r.Agent, figure, tail))
 	}
-	if len(withOutcome) == 0 && len(noOutcome) == 0 {
+	if len(lines) == 0 && len(noOutcome) == 0 {
 		return ""
 	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Unit economics, cost per outcome (%s)\n", month)
-	if len(withOutcome) == 0 {
+	if len(lines) == 0 {
 		b.WriteString("  no agent's calls this month carry an outcome\n")
+	} else {
+		b.WriteString("Counted by runs: an agent's whole cost of the runs that ended with an outcome, failed ones " +
+			"included, over the ones that succeeded. A range adds what it spent with no outcome.\n")
 	}
-	for _, l := range withOutcome {
+	if changed {
+		b.WriteString(finops.RuleChanged + "\n")
+	}
+	for _, l := range lines {
 		b.WriteString(l)
+	}
+	if o.Shared > 0 {
+		fmt.Fprintf(&b, "runs more than one agent worked in: %d; each such run is counted for every one of them, "+
+			"with that agent's own cost\n", o.Shared)
 	}
 	if len(noOutcome) > 0 {
 		fmt.Fprintf(&b, "cost with no outcome header, said rather than invented, for: %s\n",
@@ -1311,22 +1338,35 @@ func executiveSection(db *sql.DB) string {
 // catchable at all.
 func executiveFigureLine(f finops.ExecutiveFigure) string {
 	if f.Blocked != "" {
+		if f.Was != "" {
+			return fmt.Sprintf("%s: refused, %s\n  %s\n", f.Name, f.Blocked, f.Was)
+		}
 		return fmt.Sprintf("%s: refused, %s\n", f.Name, f.Blocked)
 	}
 	if !f.HasVal {
 		return "" // neither a value nor a refusal: nothing here to say, never invented
 	}
-	if !f.HasPeriod {
-		return fmt.Sprintf("%s: %.1f%s (no previous period)\n", f.Name, f.Numeric, f.Unit)
+	was := ""
+	if f.Was != "" {
+		was = "  " + f.Note + "\n  " + f.Was + "\n"
 	}
-	if !f.PrevHasVal {
+	switch {
+	case !f.HasPeriod:
+		return fmt.Sprintf("%s: %s (no previous period)\n", f.Name, f.ShownUnit()) + was
+	case !f.PrevHasVal:
 		reason := f.PrevBlocked
 		if reason == "" {
 			reason = "no cost in that period"
 		}
-		return fmt.Sprintf("%s: %.1f%s (previous period: refused, %s)\n", f.Name, f.Numeric, f.Unit, reason)
+		return fmt.Sprintf("%s: %s (previous period: refused, %s)\n", f.Name, f.ShownUnit(), reason) + was
+	case !f.HasDelta:
+		return fmt.Sprintf("%s: %s (was %s; no change stated: %s)\n", f.Name, f.ShownUnit(), f.Prev(), f.NoDelta) + was
 	}
-	return fmt.Sprintf("%s: %.1f%s (was %.1f%s, %+.1f)\n", f.Name, f.Numeric, f.Unit, f.PrevNumeric, f.Unit, f.Delta)
+	delta := fmt.Sprintf("%+.2f", f.Delta) // a one-cent move is a real change
+	if strings.HasPrefix(f.Unit, "%") {
+		delta = fmt.Sprintf("%+.1f", f.Delta)
+	}
+	return fmt.Sprintf("%s: %s (was %s, %s)\n", f.Name, f.ShownUnit(), f.Prev(), delta) + was
 }
 
 // movedDesksSection is the last three posted explanations -- any analyst's,

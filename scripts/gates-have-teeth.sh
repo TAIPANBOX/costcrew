@@ -1498,8 +1498,8 @@ run_case 'the executive pack: show a refused KPI as zero' \
 	$'TestExecutiveSectionShowsARefusedKPIAsRefusedNeverZero' \
 	$'does not show cost-per-outcome as refused' \
 	internal/deliver/packet.go \
-	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n\tif f.Blocked != "" {\n\t\treturn fmt.Sprintf("%s: refused, %s\\n", f.Name, f.Blocked)\n\t}\n\tif !f.HasVal {\n\t\treturn "" // neither a value nor a refusal: nothing here to say, never invented\n\t}\n\tif !f.HasPeriod {' \
-	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n\tif !f.HasPeriod {'
+	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n\tif f.Blocked != "" {\n\t\tif f.Was != "" {\n\t\t\treturn fmt.Sprintf("%s: refused, %s\\n  %s\\n", f.Name, f.Blocked, f.Was)\n\t\t}\n\t\treturn fmt.Sprintf("%s: refused, %s\\n", f.Name, f.Blocked)\n\t}\n\tif !f.HasVal {\n\t\treturn "" // neither a value nor a refusal: nothing here to say, never invented\n\t}\n' \
+	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n'
 # C5-SPEC.md section 4's own named mutant, "rank by current cost": the
 # optimizer's packet section ranks its recommendations by saving, and this
 # swaps the comparator to read Current (the resource's own size string,
@@ -1761,7 +1761,7 @@ run_case 'leadership page: reformat a KPI value instead of printing its own stri
 	$'TestTheLeadershipPageShowsASmallCostPerOutcomeWithoutLosingItsDigits' \
 	$'rounded-away' \
 	internal/web/templates/leadership.html \
-	$'    <div class="v{{if not .HasVal}} refused{{end}}">{{if .HasVal}}{{.Value}}{{if .Unit}} {{.Unit}}{{end}}{{else}}{{.Blocked}}{{end}}</div>\n    <div class="s">{{if .PrevHasVal}}previous: {{.PrevValue}}{{if .Unit}} {{.Unit}}{{end}}{{else if .HasPeriod}}previous period refused: {{.PrevBlocked}}{{else}}no previous period{{end}}</div>' \
+	$'    <div class="v{{if not .HasVal}} refused{{end}}">{{if .HasVal}}{{.Shown}}{{if .Unit}} {{.Unit}}{{end}}{{else}}{{.Blocked}}{{end}}</div>\n    <div class="s">{{if .PrevHasVal}}previous: {{.PrevValue}}{{if .PrevUnit}} {{.PrevUnit}}{{end}}{{else if .HasPeriod}}previous period refused: {{.PrevBlocked}}{{else}}no previous period{{end}}</div>' \
 	$'    <div class="v{{if not .HasVal}} refused{{end}}">{{if .HasVal}}{{printf "%.1f" .Numeric}}{{if .Unit}} {{.Unit}}{{end}}{{else}}{{.Blocked}}{{end}}</div>\n    <div class="s">{{if .PrevHasVal}}previous: {{printf "%.1f" .PrevNumeric}}{{if .Unit}} {{.Unit}}{{end}}{{else if .HasPeriod}}previous period refused: {{.PrevBlocked}}{{else}}no previous period{{end}}</div>'
 
 # A document this repository NAMES is one a reader can reach (invariant 48).
@@ -7213,6 +7213,298 @@ run_case $'charge: its money left out of spend' \
 	internal/finops/ai.go \
 	$'` THEN 0 ELSE billed_microusd END),0)`' \
 	$'` OR NOT `+connectors.CallSQL+` THEN 0 ELSE billed_microusd END),0)`'
+
+# Invariant 121: the cost per outcome is counted by runs. Every way found of
+# getting the denominator, the numerator or the end of a run wrong, and of
+# showing one end of the range or one of the two rules without the other.
+run_case $'per run: the first outcome of a run wins' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'the run ended' \
+	internal/finops/runoutcomes.go \
+	$'\t\tswitch l.after(have) {\n\t\tcase -1:' \
+	$'\t\tswitch l.after(have) {\n\t\tcase 1:'
+run_case $'per run: failed runs left out of the numerator' \
+	fail \
+	./internal/finops \
+	$'TestEveryFailedRunIsInTheNumerator' \
+	$'two failures' \
+	internal/finops/runoutcomes.go \
+	$'\t\tif k.kind == Labelled {\n\t\t\tsum.to(&o.Known, r.cost)' \
+	$'\t\tif good {\n\t\t\tsum.to(&o.Known, r.cost)'
+run_case $'per run: a refused call adds money' \
+	fail \
+	./internal/finops \
+	$'TestTheUpperFigureIsTheMonthsWholeSpend' \
+	$'the month' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\tr.blocked++\n' \
+	$'\t\t\tr.blocked++\n\t\t\tsum.to(&r.cost, billed)\n'
+run_case $'per run: the denominator counts calls' \
+	fail \
+	./internal/finops \
+	$'TestCostPerOutcomeIsPerRunAndMatchesThePublishedFixture' \
+	$'the month' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\to.count(k.kind, good)\n' \
+	$'\t\t\tfor range r.calls {\n\t\t\t\to.count(k.kind, good)\n\t\t\t}\n'
+run_case $'per run: rounded to cents before the division' \
+	fail \
+	./internal/finops \
+	$'TestCostPerOutcomeIsPerRunAndMatchesThePublishedFixture' \
+	$'want 1286449 to 1305550' \
+	internal/finops/runoutcomes.go \
+	$'\treturn m / money.Micros(c.Successful)' \
+	$'\treturn money.Micros(m.Cents()) * 10_000 / money.Micros(c.Successful)'
+run_case $'per run: rounded twice' \
+	fail \
+	./internal/finops \
+	$'TestTheRangeHoldsOverGeneratedRuns' \
+	$'the reference' \
+	internal/finops/runoutcomes.go \
+	$'\treturn m / money.Micros(c.Successful)' \
+	$'\treturn (m + money.Micros(c.Successful)/2) / money.Micros(c.Successful)'
+run_case $'per run: a charge alone counted as a run' \
+	fail \
+	./internal/finops \
+	$'TestAChargeAloneIsMoneyAndNotARun' \
+	$'two charges alone' \
+	internal/finops/runoutcomes.go \
+	$'\t\tcase r.calls == 0:' \
+	$'\t\tcase r.calls < 0:'
+run_case $'per run: row order decides a tie' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'the run ended' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\tl = have.merge(l)\n' \
+	$''
+run_case $'per run: steps of two doors compared' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'two gateway doors' \
+	internal/finops/runoutcomes.go \
+	$'\t\tl.step = 0 // of another numbering: only the instant compares\n' \
+	$''
+run_case $'per run: two doors read as one numbering' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'two gateway doors' \
+	internal/finops/runoutcomes.go \
+	$'numbering{door, step.Valid}' \
+	$'numbering{"", step.Valid}'
+run_case $'per run: rows with and without a step in one numbering' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'a row without a step after' \
+	internal/finops/runoutcomes.go \
+	$'numbering{door, step.Valid}' \
+	$'numbering{door, true}'
+run_case $'per run: the step is not read' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'the highest step' \
+	internal/finops/runoutcomes.go \
+	$'\tif l.step != m.step {' \
+	$'\tif false && l.step != m.step {'
+run_case $'per run: the fraction of an instant is not read' \
+	fail \
+	./internal/finops \
+	$'TestTheLastOutcomeOfARun' \
+	$'with and without a fraction' \
+	internal/finops/runoutcomes.go \
+	$'time.Parse(time.RFC3339, ts)' \
+	$'time.Parse(time.RFC3339, ts[:19]+"Z")'
+run_case $'per run: a call that names no run is a run' \
+	fail \
+	./internal/finops \
+	$'TestACallThatNamesNoRunIsMoneyAndNeverARun' \
+	$'three rows with no run' \
+	internal/finops/runoutcomes.go \
+	$'\t\tif id != "" {\n\t\t\tk.kind' \
+	$'\t\tif id != "x" {\n\t\t\tk.kind'
+run_case $'per run: an untagged run closes the range' \
+	fail \
+	./internal/finops \
+	$'TestTheRangeClosesOnlyWhenEveryRunHasAnOutcome' \
+	$'a refused run with none' \
+	internal/finops/runoutcomes.go \
+	$'\treturn c.Untagged == 0 && ' \
+	$'\treturn '
+run_case $'per run: an unclear run closes the range' \
+	fail \
+	./internal/finops \
+	$'TestTheRangeClosesOnlyWhenEveryRunHasAnOutcome' \
+	$'a refused run whose outcome' \
+	internal/finops/runoutcomes.go \
+	$'c.Untagged == 0 && c.Ambiguous == 0' \
+	$'c.Untagged == 0'
+run_case $'per run: a call with no run closes the range' \
+	fail \
+	./internal/finops \
+	$'TestTheRangeClosesOnlyWhenEveryRunHasAnOutcome' \
+	$'a refused call that names no run' \
+	internal/finops/runoutcomes.go \
+	$' && c.NoRunCalls == 0' \
+	$''
+run_case $'per run: unlabelled charges close the range' \
+	fail \
+	./internal/finops \
+	$'TestAChargeAloneIsMoneyAndNotARun' \
+	$'has no outcome' \
+	internal/finops/runoutcomes.go \
+	$'c.NoRunCalls == 0 && c.Known == c.All' \
+	$'c.NoRunCalls == 0'
+run_case $'per run: no successful run is a zero' \
+	fail \
+	./internal/finops \
+	$'TestTheKPIRefusesWithAReasonAndNeverANumber' \
+	$'only failures' \
+	internal/finops/runoutcomes.go \
+	$'return c.Successful > 0 }' \
+	$'return c.Successful >= 0 }'
+run_case $'per run: fallback estimates are spend' \
+	fail \
+	./internal/finops \
+	$'TestTheUpperFigureIsTheMonthsWholeSpend' \
+	$'the month' \
+	internal/finops/runoutcomes.go \
+	$'\t\tcase fallback:\n' \
+	$'\t\tcase fallback && billed < 0:\n'
+run_case $'per run: a month too large wraps' \
+	fail \
+	./internal/finops \
+	$'TestAMonthTooLargeToAddUpIsRefusedNeverWrapped' \
+	$'want ErrTooLarge' \
+	internal/money/money.go \
+	$'\tif (o > 0 && t < m) || (o < 0 && t > m) {' \
+	$'\tif o < 0 && t > m {'
+run_case $'per run: the setting is not read' \
+	fail \
+	./internal/finops \
+	$'TestTheSuccessOutcomesAreTheSettings' \
+	$'two named' \
+	internal/finops/runoutcomes.go \
+	$'\t\tsuccess[s] = true\n' \
+	$'\t\tsuccess[s] = s == connectors.DefaultSuccessOutcome\n'
+run_case $'per run: two ends read as one amount' \
+	fail \
+	./internal/finops \
+	$'TestTwoEndsNeverReadAsOneAmount' \
+	$'the KPI reads' \
+	internal/finops/runoutcomes.go \
+	$'\tcase l.String() == h.String():' \
+	$'\tcase l > h:'
+run_case $'per run: a run across two months is not said' \
+	fail \
+	./internal/finops \
+	$'TestARunAcrossTwoMonthsIsEachMonthsOwnPart' \
+	$'crossed a month' \
+	internal/finops/runoutcomes.go \
+	$'AND c.day NOT LIKE ?1)' \
+	$'AND c.day LIKE ?1)'
+run_case $'per run: an agent that only paid a charge worked in the run' \
+	fail \
+	./internal/finops \
+	$'TestARunOfTwoAgentsIsOneRunAndEachPaysTheirPart' \
+	$'a3' \
+	internal/finops/runoutcomes.go \
+	$'\t\t\tcase p.calls > 0:\n' \
+	$'\t\t\tcase p.calls >= 0:\n'
+run_case $'per run: a charge alone is an action' \
+	fail \
+	./internal/finops \
+	$'TestAnActionIsARunInTheRowThatEndedIt' \
+	$'want 0 and 2' \
+	internal/finops/ai.go \
+	$'if id == "" || r.calls == 0 {' \
+	$'if id == "" {'
+run_case $'per run: the business feed loses its place' \
+	fail \
+	./internal/finops \
+	$'TestTheBusinessFeedKeepsItsPlace' \
+	$'with a feed connected' \
+	internal/finops/kpi.go \
+	$'if per, note, ok := outcomeSummary(us); ok {' \
+	$'if per, note, ok := outcomeSummary(us); ok && period == "" {'
+run_case $'per run: a change is stated across two rules' \
+	fail \
+	./internal/finops \
+	$'TestADifferenceIsStatedOnlyBetweenTwoFiguresCountedAlike' \
+	$'last month from the feed' \
+	internal/finops/kpi.go \
+	$'\t\t\tcase pk.Unit != k.Unit:' \
+	$'\t\t\tcase pk.Unit != k.Unit && k.Unit == "":'
+run_case $'per run: a change is stated across an open range' \
+	fail \
+	./internal/finops \
+	$'TestADifferenceIsStatedOnlyBetweenTwoFiguresCountedAlike' \
+	$'month open' \
+	internal/finops/kpi.go \
+	$'\t\t\tcase pk.Open || k.Open:' \
+	$'\t\t\tcase pk.Open && k.Open:'
+run_case $'per run: a copied fixture is edited' \
+	fail \
+	./internal/finops \
+	$'TestThePublishedSetIsTheOneItsSourceNames' \
+	$'has sha256' \
+	internal/finops/testdata/parity/expected.json \
+	$'6018159' \
+	$'6018158'
+run_case $'per run: the launcher clears the setting' \
+	fail \
+	./internal/connectors \
+	$'TestTheLauncherKeepsWhichOutcomesCountAsASuccess' \
+	$'after a start' \
+	internal/connectors/focusinput.go \
+	$'\tif v := saved.Config[SuccessOutcomesInput]; v != "" {' \
+	$'\tif v := saved.Config[SuccessOutcomesInput]; v == "" {'
+run_case $'per run: a setting that cannot be used falls back to the default' \
+	fail \
+	./internal/connectors \
+	$'TestASuccessSettingThatCannotBeUsedIsAnError' \
+	$'want ErrSuccessOutcomes' \
+	internal/connectors/successoutcomes.go \
+	$'\t\treturn nil, fmt.Errorf("%w: %w", ErrSuccessOutcomes, err)' \
+	$'\t\t_ = fmt.Errorf("%w: %w", ErrSuccessOutcomes, err)\n\t\treturn []string{DefaultSuccessOutcome}, nil'
+run_case $'per run: /kpis drops the previous rule' \
+	fail \
+	./internal/web \
+	$'TestThePagesShowTheCostOfASuccessfulRunAsARange' \
+	$'/kpis does not say' \
+	internal/web/templates/kpis.html \
+	$'{{if .Was}}<span class="sub">{{.Was}}</span>{{end}}' \
+	$''
+run_case $'per run: /ai drops the previous rule' \
+	fail \
+	./internal/web \
+	$'TestThePagesShowTheCostOfASuccessfulRunAsARange' \
+	$'/ai does not say' \
+	internal/web/templates/ai.html \
+	$'{{if .PreviousRule}}<p class="note">{{.PreviousRule}}</p>{{end}}' \
+	$''
+run_case $'per run: /kpis shows one end of the range' \
+	fail \
+	./internal/web \
+	$'TestThePagesShowTheCostOfASuccessfulRunAsARange' \
+	$'/kpis does not say' \
+	internal/web/templates/kpis.html \
+	$'{{.Shown}}' \
+	$'{{.Value}}'
+run_case $'per run: the packet drops the previous rule' \
+	fail \
+	./internal/deliver \
+	$'TestTheUnitEconomicsPacketCarriesBothRulesPerAgent' \
+	$'the packet does not say' \
+	internal/deliver/packet.go \
+	$'\t\t\tchanged = true\n' \
+	$'\t\t\tchanged = false\n'
 run_case $'estimate: added to an agent\'s billed tokens' \
 	fail \
 	./internal/finops \

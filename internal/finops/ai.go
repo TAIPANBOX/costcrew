@@ -50,8 +50,9 @@ func LatestRealAIMonth(db *sql.DB) (month string, ok bool, err error) {
 // page uses this once real rows exist and falls back to world.AIUnits()
 // otherwise, so a fresh install still has something to show.
 //
-// hasOutcomes says which Actions this call returned: real counts of
-// non-empty x_outcome values when any exist for the month, or the same fixed
+// hasOutcomes says which Actions this call returned: the month's runs that
+// ended with an outcome, each counted once, in the team and model of the call
+// that set it (invariant 121), when there are any; or the same fixed
 // ratio world.AIUnits() uses when none do. It is a MONTH-WIDE decision, not
 // a per-row one — mixing tagged and estimated Actions within the same
 // column would print two different kinds of number with nothing to tell
@@ -92,39 +93,24 @@ func AIUnits(db *sql.DB, month string) (units []world.AIUnit, hasOutcomes bool, 
 	}
 	rows.Close()
 
-	var tagged int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM ai_calls
-		WHERE day LIKE ? AND blocked=0 AND outcome IS NOT NULL AND outcome<>'' AND `+connectors.CallSQL,
-		month+"%").Scan(&tagged); err != nil {
+	runs, err := reduceRuns(db, month)
+	if err != nil {
 		return nil, false, err
 	}
-	hasOutcomes = tagged > 0
+	for id, r := range runs {
+		// A charge alone is counted where its call was (CostPerRun).
+		if id == "" || r.calls == 0 {
+			continue
+		}
+		if kind, _, by := r.outcome(); kind == Labelled {
+			hasOutcomes = true
+			if u, ok := byKey[key{by.team, by.model}]; ok {
+				u.Actions++
+			}
+		}
+	}
 
-	if hasOutcomes {
-		actRows, err := db.Query(`SELECT COALESCE(team,''), model, COUNT(*)
-			FROM ai_calls WHERE day LIKE ? AND blocked=0
-				AND outcome IS NOT NULL AND outcome<>'' AND `+connectors.CallSQL+`
-			GROUP BY COALESCE(team,''), model`, month+"%")
-		if err != nil {
-			return nil, false, err
-		}
-		for actRows.Next() {
-			var team, model string
-			var n int
-			if err := actRows.Scan(&team, &model, &n); err != nil {
-				actRows.Close()
-				return nil, false, err
-			}
-			if u, ok := byKey[key{team, model}]; ok {
-				u.Actions = n
-			}
-		}
-		if err := actRows.Err(); err != nil {
-			actRows.Close()
-			return nil, false, err
-		}
-		actRows.Close()
-	} else {
+	if !hasOutcomes {
 		// The same fixed ratio world.AIUnits() uses, for the same reason:
 		// there is nothing else to derive it from until an outcome is
 		// tagged.
@@ -592,14 +578,14 @@ func AttributionCoverage(db *sql.DB, month string) (pct float64, hasData bool, e
 
 // ------------------------------------------------------------ C7: the AI desk
 
-// aiCallsTableExists is CostPerOutcome's own guard: a store built before
+// aiCallsTableExists is CostPerTaggedCall's own guard: a store built before
 // this step, or one estate.Seed alone has touched, has no ai_calls table at
 // all, and KPIs() must report that as a refusal for this one measure rather
 // than an error for the whole library. In production the table always
 // exists by the time any request reaches here (cmd/costcrew/main.go calls
 // connectors.EnsureFocusSchema once, unconditionally, at every start,
 // before anything is served); this guard is for every OTHER caller of
-// CostPerOutcome that builds its own store without repeating that
+// CostPerTaggedCall that builds its own store without repeating that
 // sequence -- KPIs()'s own existing tests among them.
 func aiCallsTableExists(db *sql.DB) (bool, error) {
 	var n int
@@ -657,7 +643,7 @@ func AIByModel(db *sql.DB, month string) ([]ModelAIRow, error) {
 
 // OutcomeCountsByAgent is how many of an agent's non-blocked calls this
 // month carry an outcome (x_outcome, non-empty): the denominator
-// unitEconomicsSection and CostPerOutcome divide an agent's own cost by. An
+// CostPerTaggedCall divides an agent's own cost by. An
 // agent absent from the returned map tagged zero, the same as an agent
 // present with 0 -- callers key it by AgentAIRow.Agent and treat a missing
 // key as zero, never as an error.
@@ -694,8 +680,11 @@ func BasisCounts(db *sql.DB, month string) (settled, estimated, blocked int, err
 	return
 }
 
-// CostPerOutcome is the AI desk's month-wide cost per outcome (C7-SPEC.md
-// section 2): every agent that spent this month (at least one non-blocked
+// CostPerTaggedCall is the cost per outcome as it was counted up to v0.12, by
+// tagged calls and not by runs. It is shown beside the figure that replaced it
+// (Outcomes) until v0.14.0 and then goes.
+//
+// C7-SPEC.md section 2: every agent that spent this month (at least one non-blocked
 // call) contributes its WHOLE cost to the numerator, and every outcome any
 // of them tagged contributes one to the denominator -- an agent whose calls
 // cost money and tagged nothing still counts in the cost, which is the
@@ -722,7 +711,7 @@ func BasisCounts(db *sql.DB, month string) (settled, estimated, blocked int, err
 // already hold with COALESCE for an empty table, extended here to a table
 // that may not exist yet at all. KPIs() must never fail outright because
 // one measure's own table is missing; this file's own header says why.
-func CostPerOutcome(db *sql.DB, month string) (perOutcome money.Micros, hasVal bool, agentsWithNone, agentsTotal int, err error) {
+func CostPerTaggedCall(db *sql.DB, month string) (perOutcome money.Micros, hasVal bool, agentsWithNone, agentsTotal int, err error) {
 	has, err := aiCallsTableExists(db)
 	if err != nil {
 		return 0, false, 0, 0, err

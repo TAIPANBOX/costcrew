@@ -244,7 +244,23 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var blockedBy []finops.ReasonCount
 	var warn finops.IdentityWarn
 	var pii finops.PIILetThrough
+	var outcomes finops.RunOutcomes
+	var outcomesRefused, previousRule string
+	fromFeed := false
 	if real {
+		outcomes, err = finops.Outcomes(s.db, month)
+		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
+		if previousRule, err = finops.PreviousRule(s.db, month); err != nil {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
+		if fromFeed, err = finops.HasOutcomeFeed(s.db, month); err != nil {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
 		if pii, err = finops.PIIFindings(s.db, month); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
@@ -316,8 +332,13 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		Warn        finops.IdentityWarn
 		Basis       finops.PriceBasis
 		PII         finops.PIILetThrough
+
+		Outcomes                      finops.RunOutcomes
+		OutcomesRefused, PreviousRule string
+		FromFeed                      bool
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
-		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii})
+		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
+		outcomes, outcomesRefused, previousRule, fromFeed})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are
@@ -338,7 +359,14 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	var runs []finops.RunRow
 	var doors []finops.DoorSpend
+	var outcomes finops.RunOutcomes
+	var outcomesRefused string
 	if real {
+		outcomes, err = finops.Outcomes(s.db, month)
+		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
+			http.Error(w, "store unavailable", http.StatusInternalServerError)
+			return
+		}
 		if runs, err = finops.AIRuns(s.db, month); err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
@@ -367,7 +395,12 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		Rest     int
 		RestCost money.Micros
 		Doors    []finops.DoorSpend
-	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors})
+
+		Outcomes        finops.RunOutcomes
+		OutcomeRows     []finops.OutcomeRow
+		OutcomesRefused string
+	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors,
+		outcomes, outcomes.Table(), outcomesRefused})
 }
 
 // thousands groups a large count so a reader can tell a million from ten.

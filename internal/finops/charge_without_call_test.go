@@ -160,7 +160,7 @@ func TestAChargeIsNotARunsLastCall(t *testing.T) {
 func TestCostPerOutcomeKeepsAChargeAndCountsItsTagOnce(t *testing.T) {
 	check := func(what string, db *sql.DB, none, total int) {
 		t.Helper()
-		per, has, agentsNone, agentsTotal, err := finops.CostPerOutcome(db, stepMonth)
+		per, has, agentsNone, agentsTotal, err := finops.CostPerTaggedCall(db, stepMonth)
 		if err != nil {
 			t.Fatal(err)
 		}

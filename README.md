@@ -163,10 +163,11 @@ where everything reports a number is one where several of them are invented. The
 refusal it will not talk around is per-agent AI spend: a generated charge carries
 a model and a workload, never an agent, and that becomes answerable only when the
 calls go through TokenFuse with an agent id. Cost per outcome computes once an
-import carries tagged outcomes. It counts each tagged call as one outcome,
-where verdryx counts a run once under its last tag; how the two would agree is
-a design note, [docs/cost-per-outcome-from-verdryx.md](docs/cost-per-outcome-from-verdryx.md),
-and is not built.
+import holds a run that succeeded. It is counted by runs, as TokenFuse and
+verdryx count them: what every run with an outcome cost, the failed ones
+included, over the runs that succeeded. While some runs have no outcome it is a
+range, 1.29 to 1.31 on TokenFuse's published trace. The rule is in
+[docs/cost-per-outcome-from-verdryx.md](docs/cost-per-outcome-from-verdryx.md).
 
 ## Who decides what
 

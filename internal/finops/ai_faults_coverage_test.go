@@ -141,7 +141,7 @@ func TestCostPerOutcomeRefusesWhenItsAgentReadFails(t *testing.T) {
 	}
 	plantAICall(t, db, aiCallRow{Day: "2026-03-05", Agent: "agent://a", Model: "m1", Micros: 100, Outcome: "done"})
 	covExec(t, db, `ALTER TABLE ai_calls RENAME COLUMN tokens_in TO tokens_in_renamed`)
-	if _, _, _, _, err := finops.CostPerOutcome(db, "2026-03"); err == nil {
+	if _, _, _, _, err := finops.CostPerTaggedCall(db, "2026-03"); err == nil {
 		t.Fatal("cost per outcome with the agent read broken returned no error")
 	}
 }
@@ -153,7 +153,7 @@ func TestCostPerOutcomeRefusesWhenItsOutcomeCountFails(t *testing.T) {
 	}
 	plantAICall(t, db, aiCallRow{Day: "2026-03-05", Agent: "agent://a", Model: "m1", Micros: 100, Outcome: "done"})
 	covExec(t, db, `ALTER TABLE ai_calls RENAME COLUMN outcome TO outcome_renamed`)
-	if _, _, _, _, err := finops.CostPerOutcome(db, "2026-03"); err == nil {
+	if _, _, _, _, err := finops.CostPerTaggedCall(db, "2026-03"); err == nil {
 		t.Fatal("cost per outcome with the outcome count broken returned no error")
 	}
 }
