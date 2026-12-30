@@ -212,7 +212,8 @@ func ensureCloudFocusSchema(db *sql.DB) error {
 		return fmt.Errorf("creating cloud_focus_rows: %w", err)
 	}
 	for _, c := range []string{"resource_id TEXT", "agent TEXT", "sku_meter TEXT", "consumed_quantity TEXT",
-		"consumed_unit TEXT", "component TEXT"} {
+		"consumed_unit TEXT", "component TEXT",
+		"split_microusd INTEGER", "split_basis TEXT", "period_start TEXT", "period_end TEXT", "undivided TEXT"} {
 		if _, err := db.Exec(`ALTER TABLE cloud_focus_rows ADD COLUMN ` + c); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
 			return fmt.Errorf("adding cloud_focus_rows.%s: %w", c, err)

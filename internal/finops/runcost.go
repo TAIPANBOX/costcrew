@@ -26,6 +26,9 @@ type ComponentLine struct {
 	Key, Name      string
 	Cost, Fallback money.Micros
 	Tokens         int64
+	// Measured and Estimated are what each amount covers: the component's tokens
+	// in calls priced from the book, and in fallback-priced ones.
+	Measured, Estimated Covered
 }
 
 // HasTokens is false for the components the gateway counts no tokens for.
@@ -67,6 +70,8 @@ func (l CloudLine) Name() string { return cloudComponentNames[l.Component] }
 type CloudSplit struct {
 	ByRun       map[string][]CloudLine
 	Unallocated []CloudLine // an agent-day with cloud money and no run
+	Long        []LongLine  // a bill row longer than a day, never divided
+	Money       CloudMoney
 }
 
 // ToolEstimate is what tool results were in the input, and how much of the run
@@ -75,6 +80,8 @@ type ToolEstimate struct {
 	Cost                                  *int64
 	Tokens, New, Resent, Results          *int64
 	SentCalls, MeasuredCalls, PricedCalls int
+	// FallbackCalls is how many of PricedCalls were priced at the fallback rate.
+	FallbackCalls int
 }
 
 // RunCost is one run: its model components, its tool-result estimate and its
@@ -86,7 +93,10 @@ type RunCost struct {
 	Calls, SentCalls, BlockedCalls int
 	GuardrailCharges               int
 	FallbackCalls                  int
-	Components                     []ComponentLine
+	// SettledAtEstimate is the calls and charges the gateway settled at its own
+	// estimate of their cost. They are in Measured, as they are in `tokenfuse run-cost`.
+	SettledAtEstimate int
+	Components        []ComponentLine
 	// HasKindMoney is true when a row carries money by kind of token, which only
 	// the gateway's FOCUS 1.5 file does.
 	HasKindMoney        bool
@@ -97,6 +107,9 @@ type RunCost struct {
 	AllocatedTotal, WithAllocated money.Micros
 	// Unrun is the run's agents' cloud money on a day that had no run.
 	Unrun []CloudLine
+	// CloudRefused is true when the agents' cloud money does not fit 64 bits
+	// together: the run keeps its measured figures and has no allocated one.
+	CloudRefused bool
 	// Mapped is true when some cloud row has a component, so component_map is
 	// set and has matched.
 	Mapped bool
@@ -488,3 +501,29 @@ func sortedKeys(m map[string]bool) []string {
 	sort.Strings(out)
 	return out
 }
+
+// Covered is how many tokens a column of a component has, and for how many of
+// them the money by kind of token is known. The rest is not split, which is not
+// zero.
+type Covered struct{ Tokens, Known int64 }
+
+// LongLine is the mapped money of one service in one charge period longer than
+// a day. The day a run used it is not in the bill.
+type LongLine struct {
+	Component, Service, Start, End, Agent string
+	Amount                                money.Micros
+}
+
+// CloudMoney is where the mapped money of the bill went, so that a reader can
+// check it: Mapped is every row with a component, added up before any row is
+// looked at, and the other parts are the places it can be.
+type CloudMoney struct {
+	Any                                              bool
+	Mapped                                           money.Micros
+	Allocated, NoRun, NoAgent, Long, Twice, NotUsage money.Micros
+	// Effective and Billed are Mapped by the column it was read from.
+	Effective, Billed money.Micros
+}
+
+// Name is the component as a page prints it.
+func (l LongLine) Name() string { return cloudComponentNames[l.Component] }

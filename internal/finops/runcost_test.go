@@ -30,10 +30,19 @@ const cloudHeader = "BilledCost,BillingCurrency,ChargeCategory,ChargePeriodStart
 // the agent tag ("" for an untagged row).
 type bill struct {
 	amount, day, service, meter, agent, category string
+	// effective is EffectiveCost, "-!" for an empty cell; end is the day the
+	// charge period ends, for a row longer than one.
+	effective, end string
 }
 
 func billCSV(rows ...bill) string {
-	out := cloudHeader
+	out, withEffective := cloudHeader, false
+	for _, b := range rows {
+		withEffective = withEffective || b.effective != ""
+	}
+	if withEffective {
+		out = "EffectiveCost," + out
+	}
 	for i, b := range rows {
 		category := b.category
 		if category == "" {
@@ -44,7 +53,14 @@ func billCSV(rows ...bill) string {
 			j, _ := json.Marshal(map[string]string{"agent": b.agent})
 			tags = `"` + strings.ReplaceAll(string(j), `"`, `""`) + `"`
 		}
-		out += b.amount + ",USD," + category + "," + b.day + "T00:00:00Z," + b.day + "T23:00:00Z,AWS," + b.service +
+		if withEffective {
+			out += strings.TrimPrefix(b.effective, "-!") + ","
+		}
+		end := b.day + "T23:00:00Z"
+		if b.end != "" {
+			end = b.end + "T00:00:00Z"
+		}
+		out += b.amount + ",USD," + category + "," + b.day + "T00:00:00Z," + end + ",AWS," + b.service +
 			",111122223333,i-" + strconv.Itoa(i) + "," + b.meter + ",1.5,GB-Hours," + tags + "\n"
 	}
 	return out
@@ -240,8 +256,8 @@ func TestAnAllocationTooLargeToAddUpIsRefused(t *testing.T) {
 	if _, err := finops.AllocateCloud(db); !errors.Is(err, finops.ErrTooLarge) {
 		t.Errorf("AllocateCloud: %v, want ErrTooLarge", err)
 	}
-	if _, _, err := finops.RunBreakdown(db, "r1"); !errors.Is(err, finops.ErrTooLarge) {
-		t.Errorf("RunBreakdown: %v, want ErrTooLarge", err)
+	if c := breakdown(t, db, "r1"); !c.CloudRefused || len(c.Allocated) != 0 || c.WithAllocated != 100 {
+		t.Errorf("the run's page: refused %v, %v allocated, %d in all, want its own 100 alone", c.CloudRefused, c.Allocated, c.WithAllocated)
 	}
 }
 

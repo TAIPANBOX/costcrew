@@ -11,3 +11,6 @@ path: contracts/fixtures/run-cost
 sha256 of each export:
 f953f4365aace068826b19a9bc09cbaa5b30791fbec51d27e48574b0335aadc6  export-default.csv
 4b08e0af635fb7e37064d2d7b984e2ef7e5f7c6aa4b58909ac1154945326d196  export-1.5.csv
+
+README.md is TokenFuse's own, so its links are paths in that repository, not in
+this one.

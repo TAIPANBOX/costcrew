@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -105,6 +106,28 @@ func TestPagesRenderTheSameTwice(t *testing.T) {
 		"/reconciliation/aws", // invariant 115: groups by agent, model and region
 		"/ai/runs",            // invariant 101: groups calls by run and model
 	}
+	rendersTheSame(t, h, paths)
+
+	// Invariant 123: a run by component, whose cloud lines come from grouping
+	// a bill by agent, day and component. It has a page only in a store with
+	// real calls, which replaces the generated estate the pages above read.
+	admin := signedInAdmin(t)
+	importRunCostExport(t, admin, "export-1.5.csv")
+	bill := cloudBillHead
+	for d := 1; d <= 9; d++ {
+		for _, agent := range []string{botAgent, "idle-1", "idle-2"} {
+			for _, service := range []string{"Amazon EC2", "Amazon S3", "AWS Fargate"} {
+				bill += fmt.Sprintf("1.5,USD,Usage,2026-11-0%dT00:00:00Z,2026-11-0%dT23:00:00Z,AWS,%s,111122223333,x,\"{\"\"agent\"\":\"\"%s\"\"}\"\n",
+					d, d, service, agent)
+			}
+		}
+	}
+	importCloudBill(t, admin, "compute=Amazon EC2; storage=Amazon S3; memory=AWS Fargate", bill)
+	rendersTheSame(t, admin, []string{"/ai/runs/run-components", "/ai/runs"})
+}
+
+func rendersTheSame(t *testing.T, h *harness, paths []string) {
+	t.Helper()
 	for _, p := range paths {
 		code, first, _ := h.get(t, p)
 		if code != 200 {

@@ -1,6 +1,7 @@
 package finops_test
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/TAIPANBOX/costcrew/internal/finops"
@@ -30,6 +31,21 @@ func TestAMeasureWithNoNumericTargetIsNeitherMetNorBelow(t *testing.T) {
 			if _, _, meeting := finops.KPICounts(one); meeting != 0 {
 				t.Errorf("%s is counted among the measures meeting their target", k.ID)
 			}
+		}
+	}
+}
+
+// A target that states no number and no comparison is a direction, so the
+// library must know it as one: a new one would otherwise read "below" for good.
+func TestEveryTargetWithNoNumberIsKnownAsOne(t *testing.T) {
+	ks, err := finops.KPIs(kpiDB(t), "2026-09")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stated := regexp.MustCompile(`[0-9<>=]|less than|more than|within`)
+	for _, k := range ks {
+		if k.NoNumber == stated.MatchString(k.Target) {
+			t.Errorf("%s: target %q, no numeric target %v", k.ID, k.Target, k.NoNumber)
 		}
 	}
 }

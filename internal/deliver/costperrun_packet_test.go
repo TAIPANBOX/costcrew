@@ -154,4 +154,11 @@ func TestTheAISpendSectionRefusesATotalItCannotAdd(t *testing.T) {
 	if !strings.Contains(p, "refused, ") || !strings.Contains(p, "too large to add up") || strings.Contains(p, "total:") {
 		t.Errorf("the section reads:\n%s", p)
 	}
+	// Forwarded under identity warn mode, the same calls are added up first.
+	if _, err := db.Exec(`UPDATE ai_calls SET identity_reason='agent_id_not_allowed'`); err != nil {
+		t.Fatal(err)
+	}
+	if again := aiSpendSection(db); again != p {
+		t.Errorf("with the calls forwarded under warn mode the section reads:\n%s", again)
+	}
 }
