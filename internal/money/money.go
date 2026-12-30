@@ -302,15 +302,17 @@ func ParseMicros(s string) (Micros, error) {
 // storing cents from the start.
 func (m Micros) Cents() Cents {
 	neg := m < 0
-	v := int64(m)
+	// Unsigned, so that neither the half added nor the most negative amount's
+	// size wraps at the end of 64 bits.
+	v := uint64(m)
 	if neg {
 		v = -v
 	}
-	c := (v + 5_000) / 10_000
+	c := Cents((v + 5_000) / 10_000)
 	if neg {
-		return Cents(-c)
+		return -c
 	}
-	return Cents(c)
+	return c
 }
 
 // String renders four decimals when the amount is under a cent, so a reader

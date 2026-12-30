@@ -17,10 +17,7 @@
         <td class="num">{{if .HasVal}}{{.Shown}}{{if .Unit}} {{.Unit}}{{end}}{{else}}—{{end}}</td>
         <td class="tight">{{.Target}}</td>
         <td class="tight">
-          {{if .Blocked}}<span class="chip dismissed">cannot be computed</span>
-          {{else if .NoNumber}}<span class="chip grain">no numeric target</span>
-          {{else if .Meets}}<span class="chip accepted">meets</span>
-          {{else}}<span class="chip open">below</span>{{end}}
+          {{$v := .Verdict.String}}<span class="chip {{if eq $v "meets"}}accepted{{else if eq $v "misses"}}open{{else if eq $v "no verdict: no data"}}dismissed{{else}}grain{{end}}">{{$v}}</span>
         </td>
       </tr>
     {{end}}

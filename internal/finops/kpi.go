@@ -27,14 +27,66 @@ type KPI struct {
 	Open   bool   // some of what it would count has no outcome or no price, so it may still move
 	Unit   string
 	Target string
-	Meets  bool
-	// NoNumber is true where the target states no number, so it is neither met
-	// nor missed.
-	NoNumber bool
-	HasVal   bool
-	Blocked  string // why it cannot be computed, when it cannot
-	Note     string
-	LeftOut  string // the money it does not hold, in a sentence; Note has it too
+	// Meets is what the target's own comparison said. Read Verdict, not this: a
+	// measure may have no verdict.
+	Meets bool
+	// AtFloor is true where the measure is the least it can be and there was
+	// something to measure: a target to go as low as it goes is then met.
+	AtFloor bool
+	HasVal  bool
+	Blocked string // why it cannot be computed, when it cannot
+	Note    string
+	LeftOut string // the money it does not hold, in a sentence; Note has it too
+}
+
+// Verdict is what a measure says about its target. It is one of three: meets,
+// misses or no verdict, and no verdict has two reasons. The order is the order
+// /kpis sorts them in.
+type Verdict int
+
+const (
+	NoData Verdict = iota
+	Misses
+	NoNumber
+	Meets
+)
+
+func (v Verdict) String() string {
+	switch v {
+	case NoData:
+		return "no verdict: no data"
+	case NoNumber:
+		return "no verdict: the target has no number"
+	case Meets:
+		return "meets"
+	}
+	return "misses"
+}
+
+// Verdict is the measure's verdict, and the one place it is worked out.
+func (k KPI) Verdict() Verdict {
+	switch {
+	case !k.HasVal || k.Blocked != "":
+		return NoData
+	case !statesNumber(k.Target):
+		if k.AtFloor {
+			return Meets
+		}
+		return NoNumber
+	case k.Meets:
+		return Meets
+	}
+	return Misses
+}
+
+// comparisonTargets compare with another figure where the rest state a number.
+var comparisonTargets = map[string]bool{"less than it finds": true}
+
+// statesNumber is whether a target can be met or missed. Anything else names a
+// direction, so a new one has no verdict until somebody says otherwise and
+// never reads as missed.
+func statesNumber(target string) bool {
+	return strings.ContainsAny(target, "0123456789") || comparisonTargets[target]
 }
 
 // Shown is the value as a person reads it: one figure, or a range.
@@ -53,12 +105,7 @@ func withUnit(v, unit string) string {
 // KPIs computes the library against whatever the console actually holds.
 func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	var out []KPI
-	add := func(k KPI) {
-		if noNumberTargets[k.Target] {
-			k.NoNumber, k.Meets = true, false
-		}
-		out = append(out, k)
-	}
+	add := func(k KPI) { out = append(out, k) }
 
 	// -------------------------------------------------- allocation
 	a, err := Allocate(db, period)
@@ -88,14 +135,20 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	// library of refusals, which is the one thing this page is built not to do.
 	// The third had it and the first two did not, which is how a query gets
 	// half-hardened.
+	var unanswered int
 	if err := db.QueryRow(`SELECT
+		COALESCE(SUM(CASE WHEN state IN ('open','triaged') THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN state='open' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN state IN ('accepted','dismissed') THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN state='open' THEN ABS(excess_cents) ELSE 0 END),0)
-		FROM anomalies`).Scan(&open, &closed, &openMoney); err != nil {
+		FROM anomalies`).Scan(&unanswered, &open, &closed, &openMoney); err != nil {
 		return nil, err
 	}
 	total := open + closed
+	var noticed int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM anomalies`).Scan(&noticed); err != nil {
+		return nil, err
+	}
 	rate, hasRate := money.Pct(money.Cents(closed), money.Cents(total))
 	add(KPI{
 		ID: "anomaly-closure", Name: "Anomalies closed", Group: "Anomalies",
@@ -107,7 +160,10 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 		ID: "anomaly-open-money", Name: "Money in open anomalies", Group: "Anomalies",
 		Value: money.Cents(openMoney).String(), Unit: "USD", Target: "as low as it goes",
 		HasVal: true,
-		Note:   "What has been noticed and not yet explained.",
+		// Zero is as low as money goes, once something was noticed and all of
+		// it has an answer.
+		AtFloor: openMoney == 0 && unanswered == 0 && noticed > 0,
+		Note:    "What has been noticed and not yet explained.",
 	})
 
 	// -------------------------------------------------- the crew
@@ -203,8 +259,9 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	add(KPI{
 		ID: "saas-idle-seats", Name: "Money in unused seats", Group: "SaaS",
 		Value: saasWaste.String(), Unit: "USD/month", Target: "as low as it goes",
-		HasVal: true,
-		Note:   fmt.Sprintf("%d seats issued and not signed into in thirty days.", idle),
+		HasVal:  true,
+		AtFloor: saasWaste == 0 && len(world.Licences) > 0,
+		Note:    fmt.Sprintf("%d seats issued and not signed into in thirty days.", idle),
 	})
 
 	// -------------------------------------------------- the ones that cannot
@@ -298,10 +355,6 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	return out, nil
 }
 
-// noNumberTargets are the targets that name a direction and no number. A
-// measure with one is neither met nor missed.
-var noNumberTargets = map[string]bool{"trending up": true, "trending down": true, "as low as it goes": true}
-
 func blockedIf(cond bool, why string) string {
 	if cond {
 		return why
@@ -323,6 +376,10 @@ func costPerOutcomeKPI(db *sql.DB, period string) (KPI, error) {
 	us, err := OutcomesByUnit(db, period)
 	if err != nil {
 		return k, err
+	}
+	if feedTooLarge(us) {
+		k.Blocked = ErrTooLarge.Error()
+		return k, nil
 	}
 	if per, note, ok := outcomeSummary(us); ok {
 		k.Value, k.Unit, k.HasVal = per.String(), "USD/outcome", true
@@ -373,7 +430,7 @@ func KPICounts(ks []KPI) (reporting, blocked, meeting int) {
 			continue
 		}
 		reporting++
-		if k.Meets && !k.NoNumber {
+		if k.Verdict() == Meets {
 			meeting++
 		}
 	}
@@ -691,6 +748,9 @@ func unitEconomics(db *sql.DB, period string) Capability {
 		}
 		c.Next = "Hold each unit's cost per outcome to a target month by month, so a rise is " +
 			"read as a decision rather than found in the bill."
+	} else if feedTooLarge(us) {
+		c.Evidence = "The units report a business outcome for " + period + ", and " + ErrTooLarge.Error() + " as a cost per outcome."
+		c.Next = "Read the month's AI charges: an amount that large is a fault in a file."
 	} else if why := feedOfEstimates(us); why != "" {
 		c.Evidence, c.Next = why, "Give the models a price in the gateway's price book, so what the units spend is a cost."
 	}

@@ -66,23 +66,23 @@ func TestTheUnitEconomicsPacketOfAnAgentWithNoSuccess(t *testing.T) {
 // The executive pack prints the library's own words, never a small cost
 // rounded to 0.0, and no difference where none can be told.
 func TestTheExecutiveLineOfACost(t *testing.T) {
-	f := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Value: "0.02", Unit: "USD per successful run", HasVal: true, Note: "N."},
+	f := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Value: "0.02", Unit: "USD per successful run", HasVal: true, Note: "N.", Target: "trending down"},
 		Numeric: 0.02, HasPeriod: true, PrevHasVal: true, PrevValue: "0.03", PrevUnit: "USD per successful run", PrevNumeric: 0.03, Delta: -0.01, HasDelta: true}
 	f.Open = true
-	if got, want := executiveFigureLine(f), "Cost: 0.02 USD per successful run (was 0.03 USD per successful run, -0.01)\n  N.\n"; got != want {
+	if got, want := executiveFigureLine(f), "Cost: 0.02 USD per successful run (was 0.03 USD per successful run, -0.01) [target trending down, no verdict: the target has no number]\n  N.\n"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
-	refused := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Blocked: "no success"}}
-	if got, want := executiveFigureLine(refused), "Cost: refused, no success\n"; got != want {
+	refused := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Blocked: "no success", Target: "trending down"}}
+	if got, want := executiveFigureLine(refused), "Cost: refused, no success [target trending down, no verdict: no data]\n"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
-	share := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Coverage", Value: "92.3", Unit: "%", HasVal: true},
+	share := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Coverage", Value: "92.3", Unit: "%", HasVal: true, Target: ">= 90", Meets: true},
 		HasPeriod: true, PrevHasVal: true, PrevValue: "91.0", PrevUnit: "%", Delta: 1.3, HasDelta: true}
-	if got, want := executiveFigureLine(share), "Coverage: 92.3% (was 91.0%, +1.3)\n"; got != want {
+	if got, want := executiveFigureLine(share), "Coverage: 92.3% (was 91.0%, +1.3) [target >= 90, meets]\n"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	f.HasDelta, f.NoDelta, f.Low, f.PrevUnit = false, "counted by different rules", "0.01", "USD/outcome"
-	if got, want := executiveFigureLine(f), "Cost: 0.01 to 0.02 USD per successful run (was 0.03 USD/outcome; no change stated: counted by different rules)\n  N.\n"; got != want {
+	if got, want := executiveFigureLine(f), "Cost: 0.01 to 0.02 USD per successful run (was 0.03 USD/outcome; no change stated: counted by different rules) [target trending down, no verdict: the target has no number]\n  N.\n"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
@@ -131,8 +131,8 @@ func TestTheUnitEconomicsPacketNamesEachAgentsOwnFigureAndEstimate(t *testing.T)
 
 // The note goes with an open figure.
 func TestTheExecutiveLineOfAnOpenFigureKeepsItsNote(t *testing.T) {
-	f := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Value: "0.25", Unit: "USD per successful run", HasVal: true, Open: true, Note: "15.00 more."}}
-	if got, want := executiveFigureLine(f), "Cost: 0.25 USD per successful run (no previous period)\n  15.00 more.\n"; got != want {
+	f := finops.ExecutiveFigure{KPI: finops.KPI{Name: "Cost", Value: "0.25", Unit: "USD per successful run", HasVal: true, Open: true, Note: "15.00 more.", Target: "trending down"}}
+	if got, want := executiveFigureLine(f), "Cost: 0.25 USD per successful run (no previous period) [target trending down, no verdict: the target has no number]\n  15.00 more.\n"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

@@ -25,3 +25,22 @@ Feature: A total that does not fit is refused
     Given a run of more than a trillion dollars on two models
     When its shares are read
     Then each is a share of the whole
+
+  # @test:TestACostPerOutcomeTooLargeToHoldIsRefused
+  Scenario: A cost per outcome that does not fit
+    Given a units' outcome feed and AI charges whose cost per outcome does not fit 64 bits
+    When the measures are read
+    Then the figure is refused with the reason
+
+  # @test:TestMicrosAtTheEndOfSixtyFourBitsRoundWithoutWrapping
+  Scenario: An amount at the very end of 64 bits
+    Given an amount the console can just hold
+    When it is rounded to cents and printed
+    Then it keeps its sign and its size
+
+  # @test:TestAChangeOfPriceOnAVeryLargeDayIsStillNamed
+  # @test:TestAVeryLargeRiseInPriceKeepsItsSize
+  Scenario: A change of price on a very large day
+    Given a day of six quadrillion tokens at another price than the days before
+    When the anomaly's signals are read
+    Then the change of price is named with its true size

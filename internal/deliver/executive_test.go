@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/TAIPANBOX/costcrew/internal/crew"
+	"github.com/TAIPANBOX/costcrew/internal/finops"
 )
 
 // plantCharge writes one row into charges directly: the minimal shape
@@ -244,5 +245,27 @@ func TestExecutiveSectionTrimsAOneMegabyteExplanationBody(t *testing.T) {
 	if strings.Count(got, "x") > 1000 {
 		t.Errorf("the 1 MB body does not look trimmed: %d 'x' characters in a %d byte packet",
 			strings.Count(got, "x"), len(got))
+	}
+}
+
+// Each line of the pack ends with its target and the verdict /kpis gives it,
+// refusals included.
+func TestExecutiveSectionSaysEachVerdictInTheWordsOfThePage(t *testing.T) {
+	db := twoDeskThreeMonthDB(t)
+	got := Packet(db, execReporterTask(), execReporterAnalyst(), false)
+	figs, _, _, err := finops.Executive(db)
+	if err != nil || len(figs) != 4 {
+		t.Fatal(len(figs), err)
+	}
+	for _, f := range figs {
+		line := ""
+		for _, l := range strings.Split(got, "\n") {
+			if strings.HasPrefix(l, f.Name+": ") {
+				line = l
+			}
+		}
+		if want := " [target " + f.Target + ", " + f.Verdict().String() + "]"; !strings.HasSuffix(line, want) {
+			t.Errorf("the line %q does not end %q", line, want)
+		}
 	}
 }

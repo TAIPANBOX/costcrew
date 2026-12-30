@@ -158,6 +158,7 @@ func TestTheRunsPageShowsWhereEveryMappedAmountWent(t *testing.T) {
 	for _, want := range []string{
 		"0.500000 is <code>EffectiveCost</code>", "306.000000 is <code>BilledCost</code>",
 		"first to last call", "idle time", "every month",
+		"A credit row with no <code>SkuMeter</code> matches no rule that names a meter",
 		"2026-11-01T00:00:00Z to 2026-12-01T00:00:00Z", "daily or hourly export",
 	} {
 		if !strings.Contains(body, want) {
@@ -273,14 +274,14 @@ func TestAMonthTooLargeToAddUpRefusesItsTableAndKeepsThePage(t *testing.T) {
 func TestMeasuresWithNoNumericTargetAreSortedApart(t *testing.T) {
 	admin := signedInAdmin(t)
 	body := get200(t, admin, "/kpis?sort=verdict&dir=asc")
-	marks := regexp.MustCompile(`>(below|no numeric target|meets)</span>`).FindAllStringSubmatch(body, -1)
+	marks := regexp.MustCompile(`>(misses|meets|no verdict: no data|no verdict: the target has no number)</span>`).FindAllStringSubmatch(body, -1)
 	order := ""
 	for _, m := range marks {
 		if !strings.HasSuffix(order, m[1]+" ") {
 			order += m[1] + " "
 		}
 	}
-	if order != "below no numeric target meets " {
-		t.Errorf("the verdicts come as %q, want below, then no numeric target, then meets", order)
+	if order != "no verdict: no data misses no verdict: the target has no number meets " {
+		t.Errorf("the verdicts come as %q, want no data, then misses, then no number, then meets", order)
 	}
 }

@@ -114,7 +114,7 @@
   <h2>Cloud bill and runs</h2>
   <div class="body">
     <p class="note">Every amount that <code>component_map</code> calls a run's compute, memory, storage or tools is in one of these places, in every month the bill has, and the places add up to the last line. The amount is the row's <code>EffectiveCost</code>, which has the usage a commitment paid for, or its <code>BilledCost</code> where the row carries no other: {{.Effective.Exact}} is <code>EffectiveCost</code> and {{.Billed.Exact}} is <code>BilledCost</code>.</p>
-    <p class="note">An agent's day is divided by how long each of its runs ran in it, from first to last call, idle time included: a run with a call on Monday and one on Wednesday runs all of Tuesday and takes 24 parts of that day to 1 of a run that worked an hour. A call the gateway refused gives no time.</p>
+    <p class="note">An agent's day is divided by how long each of its runs ran in it, from first to last call, idle time included: a run with a call on Monday and one on Wednesday runs all of Tuesday and takes 24 parts of that day to 1 of a run that worked an hour. A call the gateway refused gives no time. A credit row with no <code>SkuMeter</code> matches no rule that names a meter, so where <code>component_map</code> names one, that component is before the credit.</p>
   </div>
   <div class="scroll">
   <table>

@@ -51,22 +51,9 @@ func (s *Server) kpis(w http.ResponseWriter, r *http.Request) {
 		"group": func(a, b finops.KPI) int { return cmpString(a.Group, b.Group) },
 		"kpi":   func(a, b finops.KPI) int { return cmpString(a.Name, b.Name) },
 		"value": func(a, b finops.KPI) int { return cmpString(a.Value, b.Value) },
-		"verdict": func(a, b finops.KPI) int {
-			// Refusals first, then below target, then met: the page's own
-			// argument is that the refusals are the part worth reading.
-			rank := func(k finops.KPI) int {
-				switch {
-				case k.Blocked != "":
-					return 0
-				case k.NoNumber:
-					return 2
-				case !k.Meets:
-					return 1
-				}
-				return 3
-			}
-			return cmpInt(rank(a), rank(b))
-		},
+		// No data first, then missed, then no number, then met: the page's own
+		// argument is that the refusals are the part worth reading.
+		"verdict": func(a, b finops.KPI) int { return cmpInt(int(a.Verdict()), int(b.Verdict())) },
 	}, "group")
 	s.render(w, tplKPIs, struct {
 		shell

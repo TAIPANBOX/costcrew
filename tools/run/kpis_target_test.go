@@ -26,9 +26,9 @@ func TestTheKPIsToolSaysNoNumericTargetWhereThereIsNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := 0
+	seen, refused := 0, 0
 	for _, line := range strings.Split(out, "\n") {
-		none := strings.HasSuffix(line, ", no numeric target)")
+		none := strings.HasSuffix(line, ", no verdict: the target has no number)")
 		if strings.HasPrefix(line, "Money in unused seats") || strings.HasPrefix(line, "Money in open anomalies") {
 			seen++
 			if !none {
@@ -37,8 +37,17 @@ func TestTheKPIsToolSaysNoNumericTargetWhereThereIsNone(t *testing.T) {
 		} else if none {
 			t.Errorf("a target with a number is not judged: %s", line)
 		}
+		if strings.Contains(line, "refuses: ") {
+			refused++
+			if !strings.HasSuffix(line, " (no verdict: no data)") {
+				t.Errorf("a refusal without its verdict: %s", line)
+			}
+		}
+		if strings.HasSuffix(line, ", below)") || strings.Contains(line, "numeric target") {
+			t.Errorf("a verdict in other words than the page's: %s", line)
+		}
 	}
-	if seen != 2 {
-		t.Errorf("%d of the two measures are in the answer:\n%s", seen, out)
+	if seen != 2 || refused == 0 {
+		t.Errorf("%d of the two measures and %d refusals are in the answer:\n%s", seen, refused, out)
 	}
 }

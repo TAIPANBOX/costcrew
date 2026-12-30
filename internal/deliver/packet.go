@@ -1345,8 +1345,10 @@ func executiveSection(db *sql.DB) string {
 // zero value -- a real 0.0, not an absence, which is what makes the mutant
 // catchable at all.
 func executiveFigureLine(f finops.ExecutiveFigure) string {
+	// The verdict ends every line, in the words of /kpis.
+	verdict := fmt.Sprintf(" [target %s, %s]\n", f.Target, f.Verdict())
 	if f.Blocked != "" {
-		return fmt.Sprintf("%s: refused, %s\n", f.Name, f.Blocked)
+		return fmt.Sprintf("%s: refused, %s", f.Name, f.Blocked) + verdict
 	}
 	if !f.HasVal {
 		return "" // neither a value nor a refusal: nothing here to say, never invented
@@ -1357,21 +1359,21 @@ func executiveFigureLine(f finops.ExecutiveFigure) string {
 	}
 	switch {
 	case !f.HasPeriod:
-		return fmt.Sprintf("%s: %s (no previous period)\n", f.Name, f.ShownUnit()) + note
+		return fmt.Sprintf("%s: %s (no previous period)", f.Name, f.ShownUnit()) + verdict + note
 	case !f.PrevHasVal:
 		reason := f.PrevBlocked
 		if reason == "" {
 			reason = "no cost in that period"
 		}
-		return fmt.Sprintf("%s: %s (previous period: refused, %s)\n", f.Name, f.ShownUnit(), reason) + note
+		return fmt.Sprintf("%s: %s (previous period: refused, %s)", f.Name, f.ShownUnit(), reason) + verdict + note
 	case !f.HasDelta:
-		return fmt.Sprintf("%s: %s (was %s; no change stated: %s)\n", f.Name, f.ShownUnit(), f.Prev(), f.NoDelta) + note
+		return fmt.Sprintf("%s: %s (was %s; no change stated: %s)", f.Name, f.ShownUnit(), f.Prev(), f.NoDelta) + verdict + note
 	}
 	delta := fmt.Sprintf("%+.2f", f.Delta) // a one-cent move is a real change
 	if strings.HasPrefix(f.Unit, "%") {
 		delta = fmt.Sprintf("%+.1f", f.Delta)
 	}
-	return fmt.Sprintf("%s: %s (was %s, %s)\n", f.Name, f.ShownUnit(), f.Prev(), delta) + note
+	return fmt.Sprintf("%s: %s (was %s, %s)", f.Name, f.ShownUnit(), f.Prev(), delta) + verdict + note
 }
 
 // movedDesksSection is the last three posted explanations -- any analyst's,

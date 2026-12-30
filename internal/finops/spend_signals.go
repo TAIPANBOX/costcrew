@@ -23,6 +23,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"math/bits"
 	"sort"
 	"strings"
 	"time"
@@ -297,8 +298,8 @@ func SignalsFor(db *sql.DB, an anomaly.Anomaly) (SpendSignals, bool, error) {
 		if !ok || d.in+d.out == 0 || b.in+b.out == 0 {
 			continue
 		}
-		shareDay := d.out * 10_000 / (d.in + d.out)
-		shareBase := b.out * 10_000 / (b.in + b.out)
+		shareDay := basisPoints(d.out, d.in+d.out)
+		shareBase := basisPoints(b.out, b.in+b.out)
 		if shareDay-shareBase > OutputShareBP || shareBase-shareDay > OutputShareBP {
 			continue
 		}
@@ -313,7 +314,7 @@ func SignalsFor(db *sql.DB, an anomaly.Anomaly) (SpendSignals, bool, error) {
 			}
 			continue
 		}
-		change := (now - base) * 10_000 / base
+		change := basisPoints(now-base, base)
 		if change >= PriceMoveBP || change <= -PriceMoveBP {
 			s.PriceMoves = append(s.PriceMoves, PriceMove{Model: model, MicrosPerM: now,
 				BaselineMicrosPerM: base, ChangeBP: change})
@@ -383,6 +384,26 @@ func perMillion(micros, tokens int64) (int64, bool) {
 		return 0, false
 	}
 	return micros * 1_000_000 / tokens, true
+}
+
+// basisPoints is part of whole in hundredths of a percent, cut toward zero.
+// The product is held in 128 bits, so a large part never wraps; a figure past
+// 64 bits reads as the largest one. whole is positive.
+func basisPoints(part, whole int64) int64 {
+	size := uint64(part)
+	if part < 0 {
+		size = -size
+	}
+	hi, lo := bits.Mul64(size, 10_000)
+	bp := uint64(math.MaxInt64)
+	if hi < uint64(whole) {
+		q, _ := bits.Div64(hi, lo, uint64(whole))
+		bp = min(q, bp)
+	}
+	if part < 0 {
+		return -int64(bp)
+	}
+	return int64(bp)
 }
 
 func plural(n int, one, many string) string {

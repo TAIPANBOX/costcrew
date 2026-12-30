@@ -226,6 +226,20 @@ func feedOfEstimates(us []UnitOutcome) string {
 		"no cost to divide. The cost per successful run is another measure and does not take its place.", n, inFull(estimate))
 }
 
+// feedTooLarge is a month whose cost per outcome, in micro-dollars, does not
+// fit in 64 bits: it is refused, never converted (invariant 99). The sums behind
+// it are refused by OutcomesByUnit.
+func feedTooLarge(us []UnitOutcome) bool {
+	var cost money.Cents
+	var n int
+	for _, u := range us {
+		cost += u.AICost
+		n += u.Outcomes
+	}
+	// Ten thousand micro-dollars to the cent. 2^63 is the first float past int64.
+	return n > 0 && math.Abs(float64(cost))*10_000/float64(n) >= math.MaxInt64
+}
+
 // outcomeSummary is the cost per outcome across every unit that reports
 // one, the same work done by people alone, and a note naming the widest
 // and narrowest gap.
@@ -238,7 +252,7 @@ func outcomeSummary(us []UnitOutcome) (perOutcome money.Micros, note string, ok 
 		n += u.Outcomes
 		person += u.PersonPer * float64(u.Outcomes)
 	}
-	if n == 0 || cost == 0 {
+	if n == 0 || cost == 0 || feedTooLarge(us) {
 		return 0, "", false
 	}
 	per := float64(cost) / 100 / float64(n)
@@ -266,5 +280,5 @@ func HasOutcomeFeed(db *sql.DB, month string) (bool, error) {
 		return false, err
 	}
 	_, _, ok := outcomeSummary(us)
-	return ok || feedOfEstimates(us) != "", nil
+	return ok || feedTooLarge(us) || feedOfEstimates(us) != "", nil
 }

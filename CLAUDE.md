@@ -84,12 +84,12 @@ health path passed.
 ## Gates
 
 ```sh
-go test ./...                        # 2206 tests, 33 packages
-./scripts/gates-have-teeth.sh        # 992 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
+go test ./...                        # 2215 tests, 33 packages
+./scripts/gates-have-teeth.sh        # 1001 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
 ./scripts/teeth-shards-cover-every-case.sh  # the shards partition the cases: none missing, none twice; with no N, also what ci.yml runs and the plan
 ./scripts/teeth-plan.sh 8 [LOG...]  # remake scripts/teeth-shard-plan.tsv from the seconds in green teeth logs (CI logs work)
 ./scripts/ci-required-checks-wait-for-every-job.sh  # gate and teeth wait for every job, and are red when one is not green
-./scripts/features-are-bound.sh      # 842 scenarios, both directions
+./scripts/features-are-bound.sh      # 847 scenarios, both directions
 ./scripts/roles-are-bound.sh         # internal/crew/roles.yaml against the code and the roster, both ways
 ./parity/gate-has-teeth.sh parity/captures/golden
 gofmt -l . && go vet ./...
@@ -188,6 +188,7 @@ What nothing holds yet is listed in `docs/invariants/without-a-gate.md`.
 - 121 The cost per outcome is counted by runs: what every run with an outcome cost, failed ones included, over the runs that succeeded; a range while any run has no outcome; and never a number with no success.
 - 122 The cache hit rate counts only the calls that carry cache data, and says how many do not; an outcome by model is not shown over fewer than 30 runs.
 - 123 A run shows its cost by component, with what the gateway measured, what is an estimate and what is allocated from the cloud bill each apart and each labelled, and the allocated money equal to the bill's to the micro-dollar.
+- 124 A measure meets its target, misses it or has no verdict, and the two reasons for no verdict are said apart.
 
 ### Live model calls, the ceiling and what a run cost
 
