@@ -11,6 +11,7 @@ package finops
 import (
 	"database/sql"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -180,6 +181,10 @@ type sharedCostPot struct {
 	Amount           money.Cents
 }
 
+// halfOf64 bounds the direct and the shared cost of a month each, so the two
+// added, whichever way a page cuts them, fit in 64 bits (invariant 99).
+const halfOf64 = math.MaxInt64 / 2
+
 // directCosts reads the rows that already have a team: source -> team ->
 // cents, and the grand total. Factored out of Allocate so UnallocatedPots
 // (below) can walk the exact same rows -- "len(teams) == 0, nothing on this
@@ -193,22 +198,28 @@ func directCosts(db *sql.DB, period string) (map[string]map[string]money.Cents, 
 		WHERE substr(day,1,7)=? AND team IS NOT NULL AND team <> ''
 		GROUP BY 1,2 ORDER BY 1,2`, period)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, tooLarge(err)
 	}
 	defer rows.Close()
+	var size adder
+	var whole int64 // the size of every amount, so no part of it can wrap
 	for rows.Next() {
 		var src, team string
 		var v int64
 		if err := rows.Scan(&src, &team, &v); err != nil {
-			return nil, 0, err
+			return nil, 0, tooLarge(err)
 		}
 		if direct[src] == nil {
 			direct[src] = map[string]money.Cents{}
 		}
+		size.size(&whole, v)
 		direct[src][team] += money.Cents(v)
 		total += money.Cents(v)
 	}
-	return direct, total, rows.Err()
+	if size.over || whole > halfOf64 {
+		return nil, 0, ErrTooLarge
+	}
+	return direct, total, tooLarge(rows.Err())
 }
 
 // sharedCostPots reads the rows that have no team: one pot per (source,
@@ -220,20 +231,26 @@ func sharedCostPots(db *sql.DB, period string) ([]sharedCostPot, money.Cents, er
 		WHERE substr(day,1,7)=? AND (team IS NULL OR team='')
 		GROUP BY 1,2 ORDER BY 1,2`, period)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, tooLarge(err)
 	}
 	defer rows.Close()
+	var size adder
+	var whole int64
 	for rows.Next() {
 		var p sharedCostPot
 		var v int64
 		if err := rows.Scan(&p.Source, &p.Category, &v); err != nil {
-			return nil, 0, err
+			return nil, 0, tooLarge(err)
 		}
 		p.Amount = money.Cents(v)
+		size.size(&whole, v)
 		total += p.Amount
 		pots = append(pots, p)
 	}
-	return pots, total, rows.Err()
+	if size.over || whole > halfOf64 {
+		return nil, 0, ErrTooLarge
+	}
+	return pots, total, tooLarge(rows.Err())
 }
 
 // ruleFor is the rule that applies to one (source, category) pot: the

@@ -224,6 +224,10 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table, err := finops.AIUnits(s.db, month, outcomes)
+	if errors.Is(err, finops.ErrTooLarge) {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
 	if err != nil {
 		http.Error(w, "store unavailable", http.StatusInternalServerError)
 		return
@@ -264,7 +268,7 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	var pii finops.PIILetThrough
 	fromFeed := false
 	var cache finops.CacheShare
-	cacheRefused := ""
+	cacheRefused, warnRefused := "", ""
 	if real {
 		cache, err = finops.CacheHits(s.db, month)
 		if errors.Is(err, finops.ErrTooManyTokens) {
@@ -281,7 +285,9 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
-		if warn, err = finops.IdentityWarnings(s.db, month); err != nil {
+		if warn, err = finops.IdentityWarnings(s.db, month); errors.Is(err, finops.ErrTooLarge) {
+			warnRefused = err.Error()
+		} else if err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -356,9 +362,10 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		BasisRefused    string
 		Cache           finops.CacheShare
 		CacheRefused    string
+		WarnRefused     string
 	}{s.shellFor(r, "AI spend", "ai"), rows, total, thousands(tokens), len(list), sp,
 		crewCost, crewTasks, month, real, hasOutcomes, agentRows, mixedNote, exportNote, blockedBy, warn, basis, pii,
-		outcomes, outcomesRefused, table.ActionsNote(), fromFeed, basisRefused, cache, cacheRefused})
+		outcomes, outcomesRefused, table.ActionsNote(), fromFeed, basisRefused, cache, cacheRefused, warnRefused})
 }
 
 // runsShown is how many runs /ai/runs lists, largest spend first; the rest are
@@ -380,18 +387,21 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 	var runs []finops.RunRow
 	var doors []finops.DoorSpend
 	var outcomes finops.RunOutcomes
-	var outcomesRefused string
+	var outcomesRefused, runsRefused string
 	if real {
 		outcomes, err = finops.Outcomes(s.db, month)
 		if outcomesRefused = finops.OutcomesRefusal(err); err != nil && outcomesRefused == "" {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
-		if runs, err = finops.AIRuns(s.db, month); err != nil {
+		if runs, err = finops.AIRuns(s.db, month); errors.Is(err, finops.ErrTooLarge) {
+			runsRefused = err.Error()
+		} else if err != nil {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
-		if doors, err = finops.AIDoors(s.db, month); err != nil {
+		// The doors add up the same calls, so they do not fit either.
+		if doors, err = finops.AIDoors(s.db, month); err != nil && runsRefused == "" {
 			http.Error(w, "store unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -407,7 +417,7 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		models, modelsMore = finops.ModelTable(all)
 	}
 	sum := finops.SummarizeRuns(runs)
-	outside, outsideRest, outsideRefused, err := s.outsideRuns()
+	cloud, err := s.cloudBill()
 	if err != nil {
 		http.Error(w, "store unavailable", http.StatusInternalServerError)
 		return
@@ -440,11 +450,10 @@ func (s *Server) aiRuns(w http.ResponseWriter, r *http.Request) {
 		Models          []finops.ModelOutcomeRow
 		ModelsMore      int
 
-		Outside        []finops.CloudLine
-		OutsideRest    int
-		OutsideRefused bool
+		Cloud       cloudBillView
+		RunsRefused string
 	}{s.shellFor(r, "Runs", "ai"), month, real, runs, sum, rest, restCost, doors, restFallback,
-		outcomes, outcomes.Table(), outcomesRefused, models, modelsMore, outside, outsideRest, outsideRefused})
+		outcomes, outcomes.Table(), outcomesRefused, models, modelsMore, cloud, runsRefused})
 }
 
 // thousands groups a large count so a reader can tell a million from ten.
@@ -577,37 +586,85 @@ func (s *Server) exportResultsHTML(w http.ResponseWriter, r *http.Request) {
 	_, _ = buf.WriteTo(w)
 }
 
-// outsideRunsShown is how many rows of the cloud bill that no run holds a page
-// lists, newest first.
-const outsideRunsShown = 100
+// outsideRunsShown and unrunShown are how many rows of the cloud bill that no
+// run holds /ai/runs and a run's page list, newest first.
+const (
+	outsideRunsShown = 100
+	unrunShown       = 20
+)
 
-// outsideRuns is the cloud bill's agent money on days with no run. refused is
-// true when it cannot be added up (invariant 99), and the page says so.
-func (s *Server) outsideRuns() (lines []finops.CloudLine, rest int, refused bool, err error) {
+// cloudBillView is where the bill's mapped money went, as /ai/runs prints it.
+type cloudBillView struct {
+	finops.CloudMoney
+	Refused     bool
+	Outside     []finops.CloudLine
+	OutsideRest int
+	LongRows    []finops.LongLine
+	LongRest    int
+}
+
+// newest is the first n of lines, latest day first, and how many are left out.
+func newest(lines []finops.CloudLine, n int) ([]finops.CloudLine, int) {
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Day > lines[j].Day })
+	if len(lines) > n {
+		return lines[:n], len(lines) - n
+	}
+	return lines, 0
+}
+
+// cloudBill is the cloud bill beside the runs. Refused is true when it cannot
+// be added up (invariant 99), and the page says so.
+func (s *Server) cloudBill() (v cloudBillView, err error) {
 	split, err := finops.AllocateCloud(s.db)
 	if errors.Is(err, finops.ErrTooLarge) {
-		return nil, 0, true, nil
+		return cloudBillView{Refused: true}, nil
 	}
 	if err != nil {
-		return nil, 0, false, err
+		return v, err
 	}
-	lines = split.Unallocated
-	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Day > lines[j].Day })
-	if len(lines) > outsideRunsShown {
-		rest, lines = len(lines)-outsideRunsShown, lines[:outsideRunsShown]
+	v.CloudMoney, v.LongRows = split.Money, split.Long
+	v.Outside, v.OutsideRest = newest(split.Unallocated, outsideRunsShown)
+	if len(v.LongRows) > outsideRunsShown {
+		v.LongRest, v.LongRows = len(v.LongRows)-outsideRunsShown, v.LongRows[:outsideRunsShown]
 	}
-	return lines, rest, false, nil
+	return v, nil
 }
 
 // componentRow is one model component as the run page prints it.
-type componentRow struct{ Name, Tokens, Cost, Fallback string }
+type componentRow struct {
+	Name, Tokens   string
+	Cost, Fallback componentCell
+}
+
+// componentCell is an amount, and what it covers when that is not everything.
+type componentCell struct{ Text, Covers string }
+
+// cellOf is a component's amount in one column. Money that is not known by kind
+// of token is said to be not split, never zero, and an amount known for some of
+// the tokens says for how many (invariant 123).
+func cellOf(cost money.Micros, c finops.Covered) componentCell {
+	switch {
+	case c.Tokens == 0 && cost == 0:
+		return componentCell{}
+	case c.Tokens > 0 && c.Known == 0:
+		return componentCell{Text: "not split"}
+	case c.Known < c.Tokens:
+		return componentCell{cost.Exact(), "covers " + thousands(c.Known) + " of " + thousands(c.Tokens) + " tokens"}
+	}
+	return componentCell{Text: cost.Exact()}
+}
 
 // aiRun is one run by component (invariant 123).
 func (s *Server) aiRun(w http.ResponseWriter, r *http.Request) {
 	if s.guard(w, r) == nil {
 		return
 	}
-	run, found, err := finops.RunBreakdown(s.db, r.PathValue("run"))
+	id := r.PathValue("run")
+	// A run named "." or ".." cannot be asked for in the path (RunRow.Href).
+	if q := r.URL.Query().Get("run"); q != "" {
+		id = q
+	}
+	run, found, err := finops.RunBreakdown(s.db, id)
 	if errors.Is(err, finops.ErrTooLarge) {
 		http.Error(w, "this run's amounts are too large to add up in 64 bits", http.StatusUnprocessableEntity)
 		return
@@ -625,12 +682,9 @@ func (s *Server) aiRun(w http.ResponseWriter, r *http.Request) {
 		if c.Cost == 0 && c.Fallback == 0 && c.Tokens == 0 {
 			continue
 		}
-		row := componentRow{Name: c.Name, Tokens: "", Cost: c.Cost.Exact(), Fallback: ""}
+		row := componentRow{Name: c.Name, Cost: cellOf(c.Cost, c.Measured), Fallback: cellOf(c.Fallback, c.Estimated)}
 		if c.HasTokens() && c.Key != "unsplit" {
 			row.Tokens = thousands(c.Tokens)
-		}
-		if c.Fallback != 0 {
-			row.Fallback = c.Fallback.Exact()
 		}
 		rows = append(rows, row)
 	}
@@ -648,11 +702,14 @@ func (s *Server) aiRun(w http.ResponseWriter, r *http.Request) {
 		tools.Cost = money.Micros(*run.Tools.Cost).String()
 	}
 	unsplit := run.Component("unsplit")
+	unrun, unrunRest := newest(run.Unrun, unrunShown)
 	s.render(w, tplAIRun, struct {
 		shell
 		Run        finops.RunCost
 		Components []componentRow
 		Tools      struct{ Tokens, New, Resent, Results, Cost string }
 		Unsplit    bool
-	}{s.shellFor(r, "Run", "ai"), run, rows, tools, unsplit.Cost != 0 || unsplit.Fallback != 0})
+		Unrun      []finops.CloudLine
+		UnrunRest  int
+	}{s.shellFor(r, "Run", "ai"), run, rows, tools, unsplit.Cost != 0 || unsplit.Fallback != 0, unrun, unrunRest})
 }

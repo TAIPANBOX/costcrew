@@ -112,6 +112,9 @@ func OutcomesByUnit(db *sql.DB, month string) ([]UnitOutcome, error) {
 		return nil, err
 	}
 	var out []UnitOutcome
+	// The size of every count and amount, so a unit's sum and any sum of units fit.
+	var size adder
+	var outcomes, total, estimates int64
 	for rows.Next() {
 		var u UnitOutcome
 		var micros int64
@@ -119,6 +122,7 @@ func OutcomesByUnit(db *sql.DB, month string) ([]UnitOutcome, error) {
 			rows.Close()
 			return nil, err
 		}
+		size.size(&outcomes, int64(u.Outcomes))
 		u.PersonPer = float64(micros) / 1e6
 		out = append(out, u)
 	}
@@ -134,28 +138,33 @@ func OutcomesByUnit(db *sql.DB, month string) ([]UnitOutcome, error) {
 	crows, err := db.Query(`SELECT team, SUM(billed_cents) FROM charges
 		WHERE source='ai' AND team IS NOT NULL AND team<>'' AND day LIKE ? GROUP BY team`, month+"%")
 	if err != nil {
-		return nil, err
+		return nil, tooLarge(err)
 	}
 	for crows.Next() {
 		var team string
 		var c int64
 		if err := crows.Scan(&team, &c); err != nil {
 			crows.Close()
-			return nil, err
+			return nil, tooLarge(err)
 		}
+		size.size(&total, c)
 		cost[unitOf[team]] += money.Cents(c)
 	}
 	crows.Close()
 	if err := crows.Err(); err != nil {
-		return nil, err
+		return nil, tooLarge(err)
 	}
 	estimate, err := fallbackByTeam(db, month)
 	if err != nil {
-		return nil, err
+		return nil, tooLarge(err)
 	}
 	byUnit := map[string]money.Micros{}
 	for team, m := range estimate {
+		size.size(&estimates, int64(m))
 		byUnit[unitOf[team]] += m
+	}
+	if size.over {
+		return nil, ErrTooLarge
 	}
 	for i := range out {
 		out[i].AICost, out[i].Estimate = cost[out[i].Unit], byUnit[out[i].Unit]
@@ -184,7 +193,7 @@ func fallbackByTeam(db *sql.DB, month string) (map[string]money.Micros, error) {
 		}
 		out[team] = m
 	}
-	return out, rows.Err()
+	return out, tooLarge(rows.Err())
 }
 
 // outcomesLeftOut names the units' money that is in no cost, or "".

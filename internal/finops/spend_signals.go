@@ -137,9 +137,11 @@ func SignalsFor(db *sql.DB, an anomaly.Anomaly) (SpendSignals, bool, error) {
 		AND trim(COALESCE(provider,''))||' API'=?
 		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, an.Day, from, an.Day, an.Team, an.Service)
 	if err != nil {
-		return s, false, fmt.Errorf("reading the gateway's calls for the anomaly: %w", err)
+		return s, false, fmt.Errorf("reading the gateway's calls for the anomaly: %w", tooLarge(err))
 	}
 	var groups []sigGroup
+	var size adder
+	var whole int64 // the size of every figure read, so no sum of them below can wrap
 	for q.Next() {
 		var g sigGroup
 		var onDay, keyKnown, blocked, fallback int
@@ -149,11 +151,17 @@ func SignalsFor(db *sql.DB, an anomaly.Anomaly) (SpendSignals, bool, error) {
 			return s, false, err
 		}
 		g.onDay, g.keyKnown, g.blocked, g.fallback = onDay != 0, keyKnown != 0, blocked != 0, fallback != 0
+		for _, v := range []int64{g.calls, g.identity, g.in, g.out, g.micros} {
+			size.size(&whole, v)
+		}
 		groups = append(groups, g)
 	}
 	q.Close()
 	if err := q.Err(); err != nil {
-		return s, false, err
+		return s, false, tooLarge(err)
+	}
+	if size.over {
+		return s, false, ErrTooLarge
 	}
 
 	type tally struct{ calls, micros, in, out int64 }

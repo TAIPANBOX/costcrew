@@ -153,6 +153,7 @@
   <h2>Forwarded under identity warn mode</h2>
   <div class="body">
     <p class="note">With <code>TOKENFUSE_IDENTITY_STRICT=warn</code> the gateway lets a call through when the agent id it carries does not belong to the credential that sent it, and files the call and its spend under the id it claimed. From TokenFuse 1.8.0 the export says so on the row (<code>x_identity_reason</code>), and this panel reads it: such a call is real spend, and it is counted in every figure above, but nobody proved which agent made it.</p>
+    {{if .WarnRefused}}<p>Calls forwarded under identity warn mode are not shown: {{.WarnRefused}}.</p>{{end}}
     {{if .Warn.Calls}}<p><strong>{{.Warn.Calls}} call{{if ne .Warn.Calls 1}}s{{end}}, {{.Warn.Cost}}</strong>, forwarded although the identity check failed.</p>
     {{else if .Warn.Reported}}<p>No call this month was forwarded under identity warn mode{{if .Warn.Unreported}} among the {{.Warn.Reported}} whose export reports it{{end}}.</p>{{end}}
     {{if .Warn.Unreported}}<p class="note">{{.Warn.Unreported}} call{{if ne .Warn.Unreported 1}}s{{end}} this month came from an export written before TokenFuse 1.8.0, which does not say whether warn mode forwarded a call: {{if eq .Warn.Unreported 1}}it reads{{else}}they read{{end}} as honest whether or not {{if eq .Warn.Unreported 1}}it was{{else}}they were{{end}}.</p>{{end}}

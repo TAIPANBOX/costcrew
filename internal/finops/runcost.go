@@ -10,6 +10,8 @@ package finops
 
 import (
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"math"
 	"math/bits"
 	"sort"
@@ -30,6 +32,11 @@ type ComponentLine struct {
 	// in calls priced from the book, and in fallback-priced ones.
 	Measured, Estimated Covered
 }
+
+// Covered is how many tokens a column of a component has, and for how many of
+// them the money by kind of token is known. The rest is not split, which is not
+// zero.
+type Covered struct{ Tokens, Known int64 }
 
 // HasTokens is false for the components the gateway counts no tokens for.
 func (c ComponentLine) HasTokens() bool {
@@ -72,6 +79,27 @@ type CloudSplit struct {
 	Unallocated []CloudLine // an agent-day with cloud money and no run
 	Long        []LongLine  // a bill row longer than a day, never divided
 	Money       CloudMoney
+}
+
+// LongLine is the mapped money of one service in one charge period longer than
+// a day. The day a run used it is not in the bill.
+type LongLine struct {
+	Component, Service, Start, End, Agent string
+	Amount                                money.Micros
+}
+
+// Name is the component as a page prints it.
+func (l LongLine) Name() string { return cloudComponentNames[l.Component] }
+
+// CloudMoney is where the mapped money of the bill went, so that a reader can
+// check it: Mapped is every row with a component, added up before any row is
+// looked at, and the other parts are the places it can be.
+type CloudMoney struct {
+	Any                                              bool
+	Mapped                                           money.Micros
+	Allocated, NoRun, NoAgent, Long, Twice, NotUsage money.Micros
+	// Effective and Billed are Mapped by the column it was read from.
+	Effective, Billed money.Micros
 }
 
 // ToolEstimate is what tool results were in the input, and how much of the run
@@ -125,10 +153,15 @@ func (c RunCost) Component(key string) ComponentLine {
 	return ComponentLine{}
 }
 
-// cloudSpendCategories are the FOCUS charge categories that are what a resource
+// dividedCategories are the FOCUS charge categories that are what a resource
 // used. A fee (Purchase) and a tax are money on the bill that no run used, so
-// they stay where they are.
-const cloudSpendCategories = `('Usage','Credit','Adjustment')`
+// they stay where they are. The effective cost of what a fee bought is on the
+// usage rows it covers.
+const dividedCategories = `('Usage','Credit','Adjustment')`
+
+// dividedMicrosSQL is the amount of a bill row that is divided: EffectiveCost
+// where the row carried it, else BilledCost.
+const dividedMicrosSQL = `COALESCE(split_microusd, billed_microusd)`
 
 // cloudKey is the grain of the cloud bill's allocation.
 type cloudKey struct{ agent, day, component string }
@@ -148,10 +181,11 @@ type share struct {
 }
 
 // onDay is how long a run ran inside a day, and whether it was in the day at
-// all. The day is UTC, as every day of the bill is.
+// all. The day is UTC, as every day of the bill is. A run that began before a
+// day and made its last call exactly as it began ended with the day before.
 func (s span) onDay(day time.Time) (share, bool) {
 	next := day.Add(24 * time.Hour)
-	if !s.first.Before(next) || s.last.Before(day) {
+	if !s.first.Before(next) || s.last.Before(day) || (s.last.Equal(day) && s.first.Before(day)) {
 		return share{}, false
 	}
 	from, to := s.first, s.last
@@ -196,60 +230,105 @@ func divide(amount int64, runs []share) []int64 {
 
 // AllocateCloud divides every agent-day-component of the cloud bill among the
 // runs of that agent on that day, longest first. An agent-day with none stays
-// unallocated.
-func AllocateCloud(db *sql.DB) (CloudSplit, error) {
+// unallocated, and every other mapped amount is in one named place of Money.
+func AllocateCloud(db *sql.DB) (CloudSplit, error) { return allocateCloud(db, nil) }
+
+// allocateCloud is AllocateCloud for the agents given, or for the whole bill
+// when none are: a run's page needs its own agents only, and an amount of
+// another agent that does not fit is not its business.
+func allocateCloud(db *sql.DB, agents []string) (CloudSplit, error) {
 	out := CloudSplit{ByRun: map[string][]CloudLine{}}
-	bill := map[cloudKey]money.Micros{}
-	var keys []cloudKey
-	rows, err := db.Query(`SELECT agent, day, component, billed_microusd FROM cloud_focus_rows
-		WHERE agent IS NOT NULL AND component IS NOT NULL AND category IN ` + cloudSpendCategories + `
-		ORDER BY 1,2,3`)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var k cloudKey
-		var micros int64
-		if err := rows.Scan(&k.agent, &k.day, &k.component, &micros); err != nil {
+	only, args := "", []any{}
+	if agents != nil {
+		list, err := json.Marshal(agents)
+		if err != nil {
 			return out, err
 		}
-		sum, seen := bill[k]
-		if !seen {
-			keys = append(keys, k)
+		only, args = ` AND agent IN (SELECT value FROM json_each(?))`, []any{string(list)}
+	}
+	rows, err := db.Query(`SELECT COALESCE(agent,''), day, component, category IN `+dividedCategories+`,
+			COALESCE(undivided,''), COALESCE(split_basis,'')='`+connectors.EffectiveCost+`', SUM(`+dividedMicrosSQL+`)
+		FROM cloud_focus_rows WHERE component IS NOT NULL`+only+`
+		GROUP BY 1,2,3,4,5,6 ORDER BY 1,2,3,4,5,6`, args...)
+	if err != nil {
+		return out, tooLarge(err)
+	}
+	defer rows.Close()
+	bill := map[cloudKey]money.Micros{}
+	var keys []cloudKey
+	var sum adder
+	m := &out.Money
+	for rows.Next() {
+		var k cloudKey
+		var usage, effective bool
+		var undivided string
+		var amount money.Micros
+		if err := rows.Scan(&k.agent, &k.day, &k.component, &usage, &undivided, &effective, &amount); err != nil {
+			return out, err
 		}
-		sum, ok := sum.Plus(money.Micros(micros))
-		if !ok || sum == math.MinInt64 {
-			return out, ErrTooLarge
+		m.Any = true
+		sum.to(&m.Mapped, amount)
+		if effective {
+			sum.to(&m.Effective, amount)
+		} else {
+			sum.to(&m.Billed, amount)
 		}
-		bill[k] = sum
+		switch {
+		case !usage:
+			sum.to(&m.NotUsage, amount)
+		case undivided == connectors.UndividedLong:
+			sum.to(&m.Long, amount)
+		case k.agent == "":
+			sum.to(&m.NoAgent, amount)
+		case undivided == connectors.UndividedTwice:
+			sum.to(&m.Twice, amount)
+		default:
+			whole, seen := bill[k]
+			if !seen {
+				keys = append(keys, k)
+			}
+			sum.to(&whole, amount)
+			// The one amount that cannot be negated cannot be divided.
+			sum.over = sum.over || whole == math.MinInt64
+			bill[k] = whole
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return out, err
+		return out, tooLarge(err)
+	}
+	if sum.over {
+		return CloudSplit{}, ErrTooLarge
+	}
+	if m.Long != 0 {
+		if out.Long, err = longLines(db, only, args); err != nil {
+			return CloudSplit{}, err
+		}
 	}
 	if len(keys) == 0 {
 		return out, nil
 	}
-	runs, err := agentRuns(db)
+	runs, err := agentRuns(db, only, args)
 	if err != nil {
 		return out, err
 	}
-	for _, k := range keys {
+	// The keys come by agent and day, so an agent's runs are put by its bill's
+	// days once, and not looked through again for every amount.
+	var agent string
+	var byDay map[string][]share
+	for i, k := range keys {
+		if i == 0 || k.agent != agent {
+			agent = k.agent
+			if byDay, err = runsByDay(runs[agent], keys[i:]); err != nil {
+				return out, err
+			}
+		}
 		amount := bill[k]
 		if amount == 0 {
 			continue
 		}
-		day, err := time.Parse("2006-01-02", k.day)
-		if err != nil {
-			return out, err
-		}
-		var on []share
-		for _, s := range runs[k.agent] {
-			if sh, ok := s.onDay(day); ok {
-				on = append(on, sh)
-			}
-		}
+		on := byDay[k.day]
 		if len(on) == 0 {
+			sum.to(&m.NoRun, amount)
 			out.Unallocated = append(out.Unallocated, CloudLine{k.agent, k.day, k.component, amount})
 			continue
 		}
@@ -263,20 +342,95 @@ func AllocateCloud(db *sql.DB) (CloudSplit, error) {
 			return on[i].run < on[j].run
 		})
 		for i, v := range divide(int64(amount), on) {
+			sum.to(&m.Allocated, money.Micros(v))
 			out.ByRun[on[i].run] = append(out.ByRun[on[i].run], CloudLine{k.agent, k.day, k.component, money.Micros(v)})
 		}
+	}
+	if sum.over {
+		return CloudSplit{}, ErrTooLarge
+	}
+	return out, nil
+}
+
+// runsByDay is which runs were in each day the first agent of keys has money
+// on, and for how long. The keys are in order of agent and day.
+func runsByDay(runs []span, keys []cloudKey) (map[string][]share, error) {
+	var days []time.Time
+	for i, k := range keys {
+		if k.agent != keys[0].agent {
+			break
+		}
+		if i > 0 && k.day == keys[i-1].day {
+			continue
+		}
+		day, err := time.Parse("2006-01-02", k.day)
+		if err != nil {
+			return nil, err
+		}
+		days = append(days, day)
+	}
+	out := make(map[string][]share, len(days))
+	for _, s := range runs {
+		from := sort.Search(len(days), func(i int) bool { return s.first.Before(days[i].AddDate(0, 0, 1)) })
+		for _, day := range days[from:] {
+			if s.last.Before(day) {
+				break
+			}
+			if sh, ok := s.onDay(day); ok {
+				key := day.Format("2006-01-02")
+				out[key] = append(out[key], sh)
+			}
+		}
+	}
+	return out, nil
+}
+
+// tooLarge is the store's own refusal of a sum past 64 bits, under this
+// package's name for it.
+func tooLarge(err error) error {
+	if err != nil && strings.Contains(err.Error(), "integer overflow") {
+		return ErrTooLarge
+	}
+	return err
+}
+
+// longLines are the mapped rows longer than a day, one line for each service
+// and period, the latest first.
+func longLines(db *sql.DB, only string, args []any) ([]LongLine, error) {
+	rows, err := db.Query(`SELECT component, service, COALESCE(period_start,day), COALESCE(period_end,''), COALESCE(agent,''),
+			SUM(`+dividedMicrosSQL+`)
+		FROM cloud_focus_rows WHERE component IS NOT NULL AND undivided='`+connectors.UndividedLong+`'
+			AND category IN `+dividedCategories+only+`
+		GROUP BY 1,2,3,4,5 ORDER BY 3 DESC, 4, 1, 2, 5`, args...)
+	if err != nil {
+		return nil, tooLarge(err)
+	}
+	defer rows.Close()
+	var out []LongLine
+	for rows.Next() {
+		var l LongLine
+		if err := rows.Scan(&l.Component, &l.Service, &l.Start, &l.End, &l.Agent, &l.Amount); err != nil {
+			return nil, err
+		}
+		if l.Amount != 0 {
+			out = append(out, l)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, tooLarge(err)
 	}
 	return out, nil
 }
 
 // agentRuns reads each agent's runs, by the first and last call of each, for
 // the agents the cloud bill names. A charge with no call of its own is not a
-// call, and a call with no run id is in no run.
-func agentRuns(db *sql.DB) (map[string][]span, error) {
+// call, a call the gateway refused ran nowhere, and a call with no run id is in
+// no run.
+func agentRuns(db *sql.DB, only string, args []any) (map[string][]span, error) {
 	rows, err := db.Query(`SELECT agent, run_id, ts FROM ai_calls
-		WHERE run_id IS NOT NULL AND run_id <> '' AND ` + connectors.CallSQL + `
-		AND agent IN (SELECT agent FROM cloud_focus_rows WHERE agent IS NOT NULL AND component IS NOT NULL)
-		ORDER BY agent, run_id`)
+		WHERE run_id IS NOT NULL AND run_id <> '' AND blocked=0 AND `+connectors.CallSQL+`
+		AND agent IN (SELECT agent FROM cloud_focus_rows WHERE agent IS NOT NULL AND component IS NOT NULL)`+only+`
+		ORDER BY agent, run_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -307,23 +461,6 @@ func agentRuns(db *sql.DB) (map[string][]span, error) {
 	return out, rows.Err()
 }
 
-// count adds a count and remembers whether it did not fit.
-func (a *adder) count(to *int64, v int64) {
-	if (v > 0 && *to > math.MaxInt64-v) || (v < 0 && *to < math.MinInt64-v) {
-		a.over = true
-		return
-	}
-	*to += v
-}
-
-// addTo adds into an estimate's figure, which begins unknown.
-func (a *adder) addTo(to **int64, v int64) {
-	if *to == nil {
-		*to = new(int64)
-	}
-	a.count(*to, v)
-}
-
 // RunBreakdown is what one run cost. found is false for a run no row names.
 func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 	out := RunCost{RunID: run}
@@ -334,7 +471,7 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 	for _, n := range componentNames {
 		lines[n[0]] = &ComponentLine{Key: n[0], Name: n[1]}
 	}
-	rows, err := db.Query(`SELECT ts, agent, model, tokens_in, tokens_out, billed_microusd, blocked,
+	rows, err := db.Query(`SELECT ts, agent, model, tokens_in, tokens_out, billed_microusd, blocked, basis='estimated',
 			cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
 			in_microusd, cache_read_microusd, cache_write_microusd, cache_write_1h_microusd, out_microusd,
 			tool_result_tokens_est, tool_result_new_tokens_est, tool_result_count,
@@ -346,23 +483,37 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 	defer rows.Close()
 	var sum adder
 	agents, models := map[string]bool{}, map[string]bool{}
+	var first, last time.Time
 	found := false
 	for rows.Next() {
 		var ts, agent, model string
 		var tokensIn, tokensOut, billed int64
-		var blocked, isCall, fallback bool
+		var blocked, estimatedBasis, isCall, fallback bool
 		var read, write, write1h, inM, readM, writeM, write1hM, outM, trTokens, trNew, trCount sql.NullInt64
-		if err := rows.Scan(&ts, &agent, &model, &tokensIn, &tokensOut, &billed, &blocked,
+		if err := rows.Scan(&ts, &agent, &model, &tokensIn, &tokensOut, &billed, &blocked, &estimatedBasis,
 			&read, &write, &write1h, &inM, &readM, &writeM, &write1hM, &outM,
 			&trTokens, &trNew, &trCount, &isCall, &fallback); err != nil {
 			return out, false, err
 		}
 		found = true
 		agents[agent] = true
-		if out.First == "" {
-			out.First = ts
+		at, err := time.Parse(time.RFC3339, ts)
+		if err != nil {
+			return out, false, err
 		}
-		out.Last = ts
+		// From the first to the last call, by their instants. A run of charges
+		// alone has theirs.
+		if isCall && out.Calls == 0 {
+			first, last = time.Time{}, time.Time{}
+		}
+		if isCall || out.Calls == 0 {
+			if first.IsZero() || at.Before(first) {
+				first, out.First = at, ts
+			}
+			if last.IsZero() || at.After(last) {
+				last, out.Last = at, ts
+			}
+		}
 		if isCall {
 			out.Calls++
 		}
@@ -376,18 +527,26 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 		} else {
 			sum.to(&out.Measured, money.Micros(billed))
 		}
-		add := func(key string, micros, tokens int64) {
+		if estimatedBasis && !fallback {
+			out.SettledAtEstimate++
+		}
+		// known is whether micros is what these tokens cost.
+		add := func(key string, micros, tokens int64, known bool) {
 			l := lines[key]
+			cost, covers := &l.Cost, &l.Measured
 			if fallback {
-				sum.to(&l.Fallback, money.Micros(micros))
-			} else {
-				sum.to(&l.Cost, money.Micros(micros))
+				cost, covers = &l.Fallback, &l.Estimated
 			}
+			sum.to(cost, money.Micros(micros))
 			sum.count(&l.Tokens, tokens)
+			sum.count(&covers.Tokens, tokens)
+			if known {
+				sum.count(&covers.Known, tokens)
+			}
 		}
 		if !isCall {
 			out.GuardrailCharges++
-			add("guardrail", billed, 0)
+			add("guardrail", billed, 0, true)
 			continue
 		}
 		counted := tokensIn != 0 || tokensOut != 0 || read.Int64 != 0 || write.Int64 != 0
@@ -399,31 +558,25 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 				out.FallbackCalls++
 			}
 		}
+		// A one-hour write is part of the write, so it is never more than it.
+		hour := min(max(write1h.Int64, 0), max(write.Int64, 0))
+		parts, split := splitMoney(billed, inM, readM, writeM, write1hM, outM)
 		if !counted {
-			add("unmetered", billed, 0)
+			add("unmetered", billed, 0, true)
 		} else {
 			inputKey := "input"
 			if !read.Valid && tokensIn > 0 {
 				inputKey = "input_cache_unknown"
 			}
-			// The money by kind is used only when its parts are the call's
-			// whole amount: a row that says otherwise is not split.
-			split := inM.Valid && outM.Valid && inM.Int64+readM.Int64+writeM.Int64+outM.Int64 == billed
-			money := func(v int64) int64 {
-				if split {
-					return v
-				}
-				return 0
-			}
-			add(inputKey, money(inM.Int64), tokensIn)
-			add("cache_read", money(readM.Int64), read.Int64)
-			add("cache_write_5m", money(writeM.Int64-write1hM.Int64), write.Int64-write1h.Int64)
-			add("cache_write_1h", money(write1hM.Int64), write1h.Int64)
-			add("output", money(outM.Int64), tokensOut)
+			add(inputKey, parts.in, tokensIn, split)
+			add("cache_read", parts.read, read.Int64, split)
+			add("cache_write_5m", parts.write5m, write.Int64-hour, split)
+			add("cache_write_1h", parts.write1h, hour, split)
+			add("output", parts.out, tokensOut, split)
 			if split {
 				out.HasKindMoney = true
 			} else {
-				add("unsplit", billed, 0)
+				add("unsplit", billed, 0, true)
 			}
 		}
 		if !sent {
@@ -436,22 +589,26 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 		}
 		t.MeasuredCalls++
 		sum.addTo(&t.Tokens, trTokens.Int64)
-		sum.addTo(&t.New, trNew.Int64)
-		sum.addTo(&t.Resent, max(trTokens.Int64-trNew.Int64, 0))
-		sum.addTo(&t.Results, trCount.Int64)
-		totalIn := tokensIn + read.Int64 + write.Int64
-		if !inM.Valid || totalIn <= 0 {
-			continue
+		if trNew.Valid {
+			sum.addTo(&t.New, trNew.Int64)
+			sum.addTo(&t.Resent, max(trTokens.Int64, 0)-min(max(trNew.Int64, 0), max(trTokens.Int64, 0)))
 		}
-		inputCost := inM.Int64 + readM.Int64 + writeM.Int64
-		if inputCost < 0 {
+		if trCount.Valid {
+			sum.addTo(&t.Results, trCount.Int64)
+		}
+		totalIn := int64(0)
+		for _, n := range []int64{tokensIn, read.Int64, write.Int64} {
+			sum.count(&totalIn, n)
+		}
+		if !split || totalIn <= 0 {
 			continue
 		}
 		t.PricedCalls++
-		part := uint64(min(max(trTokens.Int64, 0), totalIn))
-		hi, lo := bits.Mul64(uint64(inputCost), part)
-		q, _ := bits.Div64(hi, lo, uint64(totalIn)) // hi < totalIn: part <= totalIn
-		sum.addTo(&t.Cost, int64(q))
+		if fallback {
+			t.FallbackCalls++
+		}
+		part := min(max(trTokens.Int64, 0), totalIn)
+		sum.addTo(&t.Cost, partOf(parts.input(), part, totalIn))
 	}
 	if err := rows.Err(); err != nil {
 		return out, false, err
@@ -464,11 +621,27 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 	}
 	out.Agents, out.Models = sortedKeys(agents), sortedKeys(models)
 
-	cloud, err := AllocateCloud(db)
-	if err != nil {
+	if sum.over {
+		return out, false, ErrTooLarge
+	}
+	out.WithAllocated = out.Measured
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM cloud_focus_rows WHERE component IS NOT NULL)`).Scan(&out.Mapped); err != nil {
 		return out, false, err
 	}
-	out.Allocated = cloud.ByRun[run]
+	cloud, err := allocateCloud(db, out.Agents)
+	if err != nil && !errors.Is(err, ErrTooLarge) {
+		return out, false, err
+	}
+	out.CloudRefused = err != nil
+	for _, l := range cloud.ByRun[run] {
+		sum.to(&out.AllocatedTotal, l.Amount)
+	}
+	sum.to(&out.WithAllocated, out.AllocatedTotal)
+	if out.CloudRefused || sum.over {
+		out.CloudRefused, out.AllocatedTotal, out.WithAllocated = true, 0, out.Measured
+		return out, true, nil
+	}
+	out.Allocated, out.Unrun = cloud.ByRun[run], cloud.Unallocated
 	sort.SliceStable(out.Allocated, func(i, j int) bool {
 		a, b := out.Allocated[i], out.Allocated[j]
 		if a.Day != b.Day {
@@ -476,21 +649,38 @@ func RunBreakdown(db *sql.DB, run string) (RunCost, bool, error) {
 		}
 		return strings.Compare(a.Component, b.Component) < 0
 	})
-	for _, l := range out.Allocated {
-		sum.to(&out.AllocatedTotal, l.Amount)
+	return out, true, nil
+}
+
+// kindMoney is one call's money by kind of token.
+type kindMoney struct{ in, read, write5m, write1h, out int64 }
+
+// input is what every kind of input cost.
+func (k kindMoney) input() int64 { return k.in + k.read + k.write5m + k.write1h }
+
+// splitMoney is a row's money by kind of token. It is used only when it holds
+// together: its parts are the call's whole amount, added without wrapping, and
+// the one-hour write is a part of the write. A row that says otherwise is not
+// split.
+func splitMoney(billed int64, in, read, write, write1h, out sql.NullInt64) (kindMoney, bool) {
+	var whole int64
+	var sum adder
+	for _, v := range []int64{in.Int64, read.Int64, write.Int64, out.Int64} {
+		sum.over = sum.over || v < 0
+		sum.count(&whole, v)
 	}
-	out.WithAllocated = out.Measured
-	sum.to(&out.WithAllocated, out.AllocatedTotal)
-	for _, l := range cloud.Unallocated {
-		if agents[l.Agent] {
-			out.Unrun = append(out.Unrun, l)
-		}
+	if !in.Valid || !out.Valid || sum.over || whole != billed || write1h.Int64 < 0 || write1h.Int64 > write.Int64 {
+		return kindMoney{}, false
 	}
-	if sum.over {
-		return out, false, ErrTooLarge
-	}
-	err = db.QueryRow(`SELECT EXISTS(SELECT 1 FROM cloud_focus_rows WHERE component IS NOT NULL)`).Scan(&out.Mapped)
-	return out, true, err
+	return kindMoney{in.Int64, read.Int64, write.Int64 - write1h.Int64, write1h.Int64, out.Int64}, true
+}
+
+// partOf is amount times part over whole, rounded down, with the product in 128
+// bits. None is negative, and part is at most whole.
+func partOf(amount, part, whole int64) int64 {
+	hi, lo := bits.Mul64(uint64(amount), uint64(part))
+	q, _ := bits.Div64(hi, lo, uint64(whole)) // hi < whole: part <= whole
+	return int64(q)
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -501,29 +691,3 @@ func sortedKeys(m map[string]bool) []string {
 	sort.Strings(out)
 	return out
 }
-
-// Covered is how many tokens a column of a component has, and for how many of
-// them the money by kind of token is known. The rest is not split, which is not
-// zero.
-type Covered struct{ Tokens, Known int64 }
-
-// LongLine is the mapped money of one service in one charge period longer than
-// a day. The day a run used it is not in the bill.
-type LongLine struct {
-	Component, Service, Start, End, Agent string
-	Amount                                money.Micros
-}
-
-// CloudMoney is where the mapped money of the bill went, so that a reader can
-// check it: Mapped is every row with a component, added up before any row is
-// looked at, and the other parts are the places it can be.
-type CloudMoney struct {
-	Any                                              bool
-	Mapped                                           money.Micros
-	Allocated, NoRun, NoAgent, Long, Twice, NotUsage money.Micros
-	// Effective and Billed are Mapped by the column it was read from.
-	Effective, Billed money.Micros
-}
-
-// Name is the component as a page prints it.
-func (l LongLine) Name() string { return cloudComponentNames[l.Component] }

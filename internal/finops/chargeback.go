@@ -103,6 +103,8 @@ func FrozenPeriod(db *sql.DB, period string) (Period, error) {
 		return p, err
 	}
 	defer rows.Close()
+	var size adder
+	var whole int64 // the size of every amount, so no total of them can wrap
 	for rows.Next() {
 		var f Frozen
 		var d, a int64
@@ -111,8 +113,13 @@ func FrozenPeriod(db *sql.DB, period string) (Period, error) {
 		}
 		f.Direct, f.Allocated = money.Cents(d), money.Cents(a)
 		p.Teams = append(p.Teams, f)
+		size.size(&whole, d)
+		size.size(&whole, a)
 		p.Total += f.Loaded()
 		p.Closed = true
+	}
+	if size.over || whole > halfOf64 {
+		return Period{}, ErrTooLarge
 	}
 	return p, rows.Err()
 }

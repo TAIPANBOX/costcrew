@@ -949,6 +949,9 @@ func aiSpendSection(db *sql.DB) string {
 		return ""
 	}
 	warn, err := finops.IdentityWarnings(db, month)
+	if errors.Is(err, finops.ErrTooLarge) {
+		return fmt.Sprintf("The AI desk's month (%s)\n  refused, %s\n", month, err)
+	}
 	if err != nil {
 		return ""
 	}
@@ -1656,6 +1659,9 @@ func commitmentsSection(db *sql.DB) string {
 // covers the names, as for every other section.
 func spendSignalsSection(db *sql.DB, an anomaly.Anomaly) string {
 	s, ok, err := finops.SignalsFor(db, an)
+	if errors.Is(err, finops.ErrTooLarge) {
+		return fmt.Sprintf("The gateway's signals for this anomaly (its calls on %s)\n  refused, %s\n", an.Day, err)
+	}
 	if err != nil || !ok {
 		return ""
 	}

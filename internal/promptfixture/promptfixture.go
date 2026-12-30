@@ -609,6 +609,18 @@ var Classes = map[string]Class{
 	"charges.source": ID, "charges.day": Plain, "charges.service": ID, "charges.team": ID,
 	"charges.category": Plain, "charges.unit": Plain, "charges.meter": Plain, "charges.model": ID,
 	"charges.invoice_id": ID, "charges.provenance": Plain,
+	// Invariant 123: a cloud bill's rows, in every store since the run page
+	// reads them. A service, a team, an agent, an account, a resource and a
+	// file's path are the operator's names; the rest are FOCUS's closed words,
+	// units, times and this console's own marks.
+	"cloud_focus_rows.connector": Plain, "cloud_focus_rows.file_sha256": Plain, "cloud_focus_rows.path": ID,
+	"cloud_focus_rows.day": Plain, "cloud_focus_rows.service": ID, "cloud_focus_rows.team": ID,
+	"cloud_focus_rows.category": Plain, "cloud_focus_rows.charge_class": Plain,
+	"cloud_focus_rows.invoice_id": ID, "cloud_focus_rows.sub_account_id": ID,
+	"cloud_focus_rows.resource_id": ID, "cloud_focus_rows.agent": ID, "cloud_focus_rows.sku_meter": ID,
+	"cloud_focus_rows.consumed_quantity": Plain, "cloud_focus_rows.consumed_unit": Plain,
+	"cloud_focus_rows.component": Plain, "cloud_focus_rows.split_basis": Plain,
+	"cloud_focus_rows.period_start": Plain, "cloud_focus_rows.period_end": Plain, "cloud_focus_rows.undivided": Plain,
 
 	"comments.author": ID, "comments.body": Free, "comments.created": Plain,
 

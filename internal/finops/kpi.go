@@ -106,8 +106,8 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	add(KPI{
 		ID: "anomaly-open-money", Name: "Money in open anomalies", Group: "Anomalies",
 		Value: money.Cents(openMoney).String(), Unit: "USD", Target: "as low as it goes",
-		HasVal: true, Meets: openMoney == 0,
-		Note: "What has been noticed and not yet explained.",
+		HasVal: true,
+		Note:   "What has been noticed and not yet explained.",
 	})
 
 	// -------------------------------------------------- the crew
@@ -203,8 +203,8 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	add(KPI{
 		ID: "saas-idle-seats", Name: "Money in unused seats", Group: "SaaS",
 		Value: saasWaste.String(), Unit: "USD/month", Target: "as low as it goes",
-		HasVal: true, Meets: saasWaste == 0,
-		Note: fmt.Sprintf("%d seats issued and not signed into in thirty days.", idle),
+		HasVal: true,
+		Note:   fmt.Sprintf("%d seats issued and not signed into in thirty days.", idle),
 	})
 
 	// -------------------------------------------------- the ones that cannot
