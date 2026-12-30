@@ -8895,7 +8895,7 @@ run_case $'run page: a partly known amount does not say what it covers' \
 	$'^TestAMixedRunSaysHowManyTokensEachAmountCovers$' \
 	$'' \
 	internal/web/templates/ai_run.html \
-	$'<span class="sub">{{.Cost.Covers}}</span>' \
+	$'<span class="sub wrap">{{.Cost.Covers}}</span>' \
 	$'<span class="sub"></span>'
 run_case $'run page: the fallback column is not said to be an estimate' \
 	fail \

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/TAIPANBOX/costcrew/internal/anomaly"
@@ -649,7 +650,9 @@ func cellOf(cost money.Micros, c finops.Covered) componentCell {
 	case c.Tokens > 0 && c.Known == 0:
 		return componentCell{Text: "not split"}
 	case c.Known < c.Tokens:
-		return componentCell{cost.Exact(), "covers " + thousands(c.Known) + " of " + thousands(c.Tokens) + " tokens"}
+		// The note breaks between its words on a narrow screen, never inside a number.
+		whole := func(n int64) string { return strings.ReplaceAll(thousands(n), " ", "\u00a0") }
+		return componentCell{cost.Exact(), "covers " + whole(c.Known) + " of " + whole(c.Tokens) + " tokens"}
 	}
 	return componentCell{Text: cost.Exact()}
 }

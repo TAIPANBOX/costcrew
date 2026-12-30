@@ -21,7 +21,7 @@
   <table>
     <thead><tr><th>Component</th><th class="num">Tokens</th><th class="num">Measured</th><th class="num">Fallback-priced estimate</th></tr></thead>
     <tbody>
-    {{range .Components}}<tr><td>{{.Name}}</td><td class="num">{{.Tokens}}</td><td class="num">{{.Cost.Text}}{{if .Cost.Covers}}<span class="sub">{{.Cost.Covers}}</span>{{end}}</td><td class="num">{{.Fallback.Text}}{{if .Fallback.Covers}}<span class="sub">{{.Fallback.Covers}}</span>{{end}}</td></tr>
+    {{range .Components}}<tr><td>{{.Name}}</td><td class="num">{{.Tokens}}</td><td class="num">{{.Cost.Text}}{{if .Cost.Covers}}<span class="sub wrap">{{.Cost.Covers}}</span>{{end}}</td><td class="num">{{.Fallback.Text}}{{if .Fallback.Covers}}<span class="sub wrap">{{.Fallback.Covers}}</span>{{end}}</td></tr>
     {{end}}</tbody>
   </table>
   </div>
