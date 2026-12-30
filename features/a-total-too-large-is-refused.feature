@@ -37,3 +37,10 @@ Feature: A total that does not fit is refused
     Given an amount the console can just hold
     When it is rounded to cents and printed
     Then it keeps its sign and its size
+
+  # @test:TestAChangeOfPriceOnAVeryLargeDayIsStillNamed
+  # @test:TestAVeryLargeRiseInPriceKeepsItsSize
+  Scenario: A change of price on a very large day
+    Given a day of six quadrillion tokens at another price than the days before
+    When the anomaly's signals are read
+    Then the change of price is named with its true size

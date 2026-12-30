@@ -240,3 +240,31 @@ func TestTheSummaryCountsAndNamesNobody(t *testing.T) {
 		}
 	}
 }
+
+// The share of output is a product before it is a share. A day of enough tokens
+// wrapped it, the share no longer matched, and a real change of price was left
+// out in silence.
+func TestAChangeOfPriceOnAVeryLargeDayIsStillNamed(t *testing.T) {
+	c := ordinary()
+	c.in, c.out, c.micros = 5_000_000_000_000_000, 1_000_000_000_000_000, 9_000_000_000_000
+	s := signals(t, signalsDB(t, []sigCall{c}))
+	if len(s.PriceMoves) != 1 {
+		t.Fatalf("price moves on a very large day: %+v; want nova's", s.PriceMoves)
+	}
+	if p := s.PriceMoves[0]; p.MicrosPerM != 1500 || p.ChangeBP != -9963 {
+		t.Errorf("nova's price move on a very large day: %+v; want 1500 micros per million tokens, -9963 bp", p)
+	}
+}
+
+func TestAVeryLargeRiseInPriceKeepsItsSize(t *testing.T) {
+	c := ordinary()
+	c.in, c.out, c.micros = 5, 1, 9_000_000_000_000
+	s := signals(t, signalsDB(t, []sigCall{c}))
+	if len(s.PriceMoves) != 1 {
+		t.Fatalf("price moves on a very dear day: %+v; want nova's", s.PriceMoves)
+	}
+	// (1.5e18 - 416 666) * 10 000 / 416 666, in whole numbers.
+	if p := s.PriceMoves[0]; p.MicrosPerM != 1_500_000_000_000_000_000 || p.ChangeBP != 36000057600082160 {
+		t.Errorf("nova's price move on a very dear day: %+v; want 36000057600082160 bp", p)
+	}
+}

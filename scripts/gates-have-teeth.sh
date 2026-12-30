@@ -6830,6 +6830,14 @@ run_case $'spend signals: an agent at exactly three times its own day is not fla
 	internal/finops/spend_signals.go \
 	$'\t\tif d.calls >= RunawayMinCalls && d.calls*int64(active) >= RunawayFactor*b.calls {' \
 	$'\t\tif d.calls >= RunawayMinCalls && d.calls*int64(active) > RunawayFactor*b.calls {'
+run_case $'spend signals: a share of a very large day is multiplied in 64 bits' \
+	fail \
+	./internal/finops \
+	$'^TestAChangeOfPriceOnAVeryLargeDayIsStillNamed$' \
+	$'price moves on a very large day' \
+	internal/finops/spend_signals.go \
+	$'\t\tshareDay := basisPoints(d.out, d.in+d.out)' \
+	$'\t\tshareDay := d.out * 10_000 / (d.in + d.out)'
 run_case $'spend signals: a move of exactly ten percent is not a change of price' \
 	fail \
 	./internal/finops \
