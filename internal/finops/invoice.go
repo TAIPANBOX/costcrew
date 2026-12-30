@@ -43,15 +43,18 @@ func InvoiceReconciliation(db *sql.DB, period string) (invoices []InvoiceTotal, 
 	rows, err := db.Query(`SELECT invoice_id, SUM(billed_cents) FROM charges
 		WHERE substr(day,1,7)=? GROUP BY invoice_id`, period)
 	if err != nil {
-		return nil, 0, false, err
+		return nil, 0, false, tooLarge(err)
 	}
 	defer rows.Close()
+	var size adder
+	var whole int64 // the size of every amount, so what a page adds up of them fits
 	for rows.Next() {
 		var id sql.NullString
 		var v int64
 		if err := rows.Scan(&id, &v); err != nil {
-			return nil, 0, false, err
+			return nil, 0, false, tooLarge(err)
 		}
+		size.size(&whole, v)
 		if !id.Valid || id.String == "" {
 			uncovered += money.Cents(v)
 			continue
@@ -60,7 +63,10 @@ func InvoiceReconciliation(db *sql.DB, period string) (invoices []InvoiceTotal, 
 		invoices = append(invoices, InvoiceTotal{InvoiceID: id.String, Amount: money.Cents(v)})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, false, err
+		return nil, 0, false, tooLarge(err)
+	}
+	if size.over {
+		return nil, 0, false, ErrTooLarge
 	}
 	// Deterministic order: invariant 7, "the same estate renders the same
 	// way every time" -- GROUP BY's own row order is not guaranteed.

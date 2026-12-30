@@ -149,6 +149,10 @@ func cloudFocusInputs(pathLabel, pathHint string) []Input {
 		{Name: "path", Label: pathLabel, Hint: pathHint},
 		{Name: "team_tag", Label: "Tag key that names the team", Optional: true,
 			Hint: "default team; several keys, comma separated, are tried in order"},
+		{Name: "agent_tag", Label: "Tag key that names the agent", Optional: true,
+			Hint: "default agent; its value is the agent id the gateway records"},
+		{Name: "component_map", Label: "Services that are a run's compute, memory, storage or tools", Optional: true,
+			Hint: "compute=ServiceName; memory=ServiceName|SkuMeter*. A model service is refused: the gateway has its money"},
 		{Name: "provider_names", Label: "ProviderName values to accept", Optional: true,
 			Hint: "default per provider; set it if the export names its provider differently"},
 		{Name: "max_file_mb", Label: "Largest file on disk, in MB", Optional: true,
@@ -638,6 +642,13 @@ func Save(db *sql.DB, id string, cfg map[string]string) error {
 	c, ok := Get(id)
 	if !ok {
 		return fmt.Errorf("no such connector")
+	}
+	for _, spec := range []cloudSpec{awsDataExportsSpec, gcpBillingExportSpec, azureFocusSpec} {
+		if id == spec.id {
+			if err := checkCloudSave(db, cfg); err != nil {
+				return err
+			}
+		}
 	}
 	secret := map[string]bool{}
 	for _, in := range c.Inputs {

@@ -1,0 +1,16 @@
+The trace, its three answers and SHA256SUMS are copied byte for byte from
+TokenFuse. export-default.csv and export-1.5.csv are that calls.parquet read by
+the released TokenFuse 1.38.0 `focus-export` (the 1.5 one with `--spec 1.5` and
+made-up billing account flags), on GitHub Actions. Do not edit any of them: a
+new copy comes with its new commit and hashes.
+
+repository: https://github.com/TAIPANBOX/tokenfuse
+commit: 876655b3eb160c34d8da56258ad05c3127afba9f
+path: contracts/fixtures/run-cost
+
+sha256 of each export:
+f953f4365aace068826b19a9bc09cbaa5b30791fbec51d27e48574b0335aadc6  export-default.csv
+4b08e0af635fb7e37064d2d7b984e2ef7e5f7c6aa4b58909ac1154945326d196  export-1.5.csv
+
+README.md is TokenFuse's own, so its links are paths in that repository, not in
+this one.

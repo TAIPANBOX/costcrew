@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,18 +79,27 @@ func AIUnits(db *sql.DB, month string, o RunOutcomes) (AIUnitTable, error) {
 			AND day LIKE ?
 		GROUP BY COALESCE(team,''), model`, month+"%")
 	if err != nil {
-		return t, err
+		return t, tooLarge(err)
 	}
 	type key struct{ team, model string }
 	byKey := map[key]*world.AIUnit{}
+	var size adder
+	var costSize, tokenSize int64
 	for rows.Next() {
 		var team, model string
 		var cents int64
 		var qty float64
 		if err := rows.Scan(&team, &model, &cents, &qty); err != nil {
 			rows.Close()
-			return t, err
+			return t, tooLarge(err)
 		}
+		// A caller adds these up, so what they add up to has to fit.
+		size.size(&costSize, cents)
+		if !(math.Abs(qty) < 1<<62) {
+			rows.Close()
+			return t, ErrTooLarge
+		}
+		size.size(&tokenSize, int64(qty))
 		byKey[key{team, model}] = &world.AIUnit{
 			Month: month, Team: team, Model: model,
 			Cost: money.Cents(cents), Tokens: int64(qty),
@@ -97,9 +107,12 @@ func AIUnits(db *sql.DB, month string, o RunOutcomes) (AIUnitTable, error) {
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return t, err
+		return t, tooLarge(err)
 	}
 	rows.Close()
+	if size.over {
+		return t, ErrTooLarge
+	}
 
 	for k, e := range o.ends {
 		t.Tagged = true
@@ -335,7 +348,7 @@ func AIByAgent(db *sql.DB, month string) ([]AgentAIRow, error) {
 		FROM ai_calls WHERE day LIKE ?
 		GROUP BY agent ORDER BY 4 DESC, agent ASC`, month+"%")
 	if err != nil {
-		return nil, err
+		return nil, tooLarge(err)
 	}
 	defer rows.Close()
 	var out []AgentAIRow
@@ -345,7 +358,7 @@ func AIByAgent(db *sql.DB, month string) ([]AgentAIRow, error) {
 		var micros, warnedMicros, fallbackMicros int64
 		if err := rows.Scan(&r.Agent, &r.Calls, &r.Tokens, &micros, &r.BlockedCalls,
 			&r.WarnedCalls, &warnedMicros, &r.FallbackCalls, &fallbackMicros); err != nil {
-			return nil, err
+			return nil, tooLarge(err)
 		}
 		r.Cost = money.Micros(micros)
 		r.WarnedCost = money.Micros(warnedMicros)
@@ -355,7 +368,7 @@ func AIByAgent(db *sql.DB, month string) ([]AgentAIRow, error) {
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, tooLarge(err)
 	}
 	rows.Close()
 
@@ -364,14 +377,14 @@ func AIByAgent(db *sql.DB, month string) ([]AgentAIRow, error) {
 		GROUP BY agent, block_reason IS NOT NULL, COALESCE(block_reason,'')
 		ORDER BY agent, 4 DESC, 2 DESC, 3 ASC`, month+"%")
 	if err != nil {
-		return nil, err
+		return nil, tooLarge(err)
 	}
 	defer br.Close()
 	for br.Next() {
 		var agent string
 		var rc ReasonCount
 		if err := br.Scan(&agent, &rc.Known, &rc.Reason, &rc.Calls); err != nil {
-			return nil, err
+			return nil, tooLarge(err)
 		}
 		if i, ok := idx[agent]; ok {
 			out[i].Blocked = append(out[i].Blocked, rc)
@@ -439,9 +452,11 @@ func IdentityWarnings(db *sql.DB, month string) (IdentityWarn, error) {
 		FROM ai_calls WHERE day LIKE ? AND `+connectors.IdentityWarnedSQL+`
 		GROUP BY 1, 2, 3, 4`, month+"%")
 	if err != nil {
-		return IdentityWarn{}, err
+		return IdentityWarn{}, tooLarge(err)
 	}
 	defer rows.Close()
+	var size adder
+	var total int64 // the size of everything added, so no group of it can wrap
 	byTeam, byRun := map[string]*warnAcc{}, map[string]*warnAcc{}
 	for rows.Next() {
 		var team, run, agent, reason string
@@ -450,6 +465,7 @@ func IdentityWarnings(db *sql.DB, month string) (IdentityWarn, error) {
 		if err := rows.Scan(&team, &run, &agent, &reason, &n, &micros); err != nil {
 			return IdentityWarn{}, err
 		}
+		size.size(&total, micros)
 		w.Calls += n
 		w.Cost += money.Micros(micros)
 		for _, g := range []struct {
@@ -468,7 +484,10 @@ func IdentityWarnings(db *sql.DB, month string) (IdentityWarn, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return IdentityWarn{}, err
+		return IdentityWarn{}, tooLarge(err)
+	}
+	if size.over {
+		return IdentityWarn{}, ErrTooLarge
 	}
 	w.ByTeam, w.ByRun = warnGroups(byTeam), warnGroups(byRun)
 	for _, g := range w.ByTeam {

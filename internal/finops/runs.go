@@ -13,6 +13,7 @@ package finops
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -109,6 +110,16 @@ type RunRow struct {
 // CrossedDoors is true when the run's calls came through more than one door.
 func (r RunRow) CrossedDoors() bool { return len(r.Doors) > 1 }
 
+// Href is the run's page. The id is the gateway's text, escaped as one segment.
+// A browser folds "." and "..", and their escaped forms too, into the path
+// before it asks, so a run named that is asked for in the query.
+func (r RunRow) Href() string {
+	if r.RunID == "." || r.RunID == ".." {
+		return "/ai/runs/dots?run=" + r.RunID
+	}
+	return "/ai/runs/" + url.PathEscape(r.RunID)
+}
+
 // Switched is true when the run called more than one model.
 func (r RunRow) Switched() bool { return len(r.Models) > 1 }
 
@@ -150,7 +161,7 @@ const KilledReason = "killed"
 // time (invariant 7).
 func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 	rows, err := db.Query(`SELECT COALESCE(run_id,''), ts, agent, COALESCE(team,''), model,
-			tokens_in+tokens_out, billed_microusd, blocked,
+			tokens_in, tokens_out, billed_microusd, blocked,
 			block_reason IS NOT NULL, COALESCE(block_reason,''),
 			CASE WHEN `+connectors.IdentityWarnedSQL+` THEN 1 ELSE 0 END,
 			COALESCE(door,'`+connectors.DoorMain+`'),
@@ -175,14 +186,20 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 	}
 	byRun := map[string]*acc{}
 	var order []string
+	// The size of everything added, so no sum of a part of it can wrap.
+	var size adder
+	var tokenSize, moneySize int64
 	for rows.Next() {
 		var run, ts, agent, team, model, reason, door, pii string
-		var tokens, micros int64
+		var tokens, tokensOut, micros int64
 		var blocked, known, warned, fallback, isCall bool
-		if err := rows.Scan(&run, &ts, &agent, &team, &model, &tokens, &micros,
+		if err := rows.Scan(&run, &ts, &agent, &team, &model, &tokens, &tokensOut, &micros,
 			&blocked, &known, &reason, &warned, &door, &fallback, &pii, &isCall); err != nil {
 			return nil, err
 		}
+		size.count(&tokens, tokensOut)
+		size.size(&tokenSize, tokens)
+		size.size(&moneySize, micros)
 		// A call priced off the gateway's book is the gateway's estimate: it
 		// is counted, and its amount is kept apart from the run's spend.
 		spend := money.Micros(micros)
@@ -262,6 +279,10 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 		return nil, err
 	}
 
+	if size.over {
+		return nil, ErrTooLarge
+	}
+
 	out := make([]RunRow, 0, len(order))
 	for _, run := range order {
 		a := byRun[run]
@@ -278,7 +299,7 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 			if r.Cost == 0 {
 				r.Models[i].share = -1
 			} else {
-				r.Models[i].share = int64(r.Models[i].Cost) * 1000 / int64(r.Cost)
+				r.Models[i].share = thousandths(int64(r.Models[i].Cost), int64(r.Cost))
 			}
 		}
 		for _, d := range a.doors {
@@ -310,6 +331,15 @@ func AIRuns(db *sql.DB, month string) ([]RunRow, error) {
 		return out[i].RunID < out[j].RunID
 	})
 	return out, nil
+}
+
+// thousandths is part of whole in tenths of a percent, rounded down. A credit
+// can make either negative, and then the plain division is far from its bounds.
+func thousandths(part, whole int64) int64 {
+	if part < 0 || whole <= 0 || part > whole {
+		return int64(float64(part) / float64(whole) * 1000)
+	}
+	return partOf(part, 1000, whole)
 }
 
 // RunsSummary is the month's run grain in four numbers: how many runs, how

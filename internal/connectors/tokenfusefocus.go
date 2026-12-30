@@ -206,7 +206,7 @@ func EnsureFocusSchema(db *sql.DB) error {
 	if _, err := db.Exec(CommitmentSchema); err != nil {
 		return fmt.Errorf("creating commitments: %w", err)
 	}
-	return nil
+	return ensureCloudFocusSchema(db)
 }
 
 // callKeySQL is the identity of one call that two exports of the same trace

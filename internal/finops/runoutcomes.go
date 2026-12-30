@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -174,9 +175,9 @@ type unitKey struct{ team, model string }
 
 type runEnds struct{ runs, estimated int }
 
-// ErrTooLarge is a month whose amounts do not fit in 64 bits together
+// ErrTooLarge is amounts that do not fit in 64 bits together
 // (invariant 99).
-var ErrTooLarge = errors.New("the month's amounts are too large to add up in 64 bits")
+var ErrTooLarge = errors.New("the amounts are too large to add up in 64 bits")
 
 // OutcomesRefusal is why Outcomes gave no figure, for a reader, when the reason
 // is the data or the setting; "" for a store that failed.
@@ -228,6 +229,7 @@ func Outcomes(db *sql.DB, month string) (RunOutcomes, error) {
 	agents := map[string]*AgentOutcomes{}
 	labelled := map[string]bool{}
 	sum := adder{over: over}
+	var size int64 // of every amount, so that Table can add up any of its rows
 	for id, r := range runs {
 		k := rowKey{kind: NoRun}
 		if id != "" {
@@ -239,6 +241,8 @@ func Outcomes(db *sql.DB, month string) (RunOutcomes, error) {
 			t = &OutcomeRow{Kind: k.kind, Label: k.label, Success: good}
 			table[k] = t
 		}
+		sum.size(&size, int64(r.cost))
+		sum.size(&size, int64(r.estimate))
 		t.Calls += r.calls
 		t.Blocked += r.blocked
 		sum.to(&t.Cost, r.cost)
@@ -332,6 +336,31 @@ func (a *adder) to(t *money.Micros, m money.Micros) {
 		return
 	}
 	*t = sum
+}
+
+// count adds a count and remembers whether it did not fit.
+func (a *adder) count(to *int64, v int64) {
+	sum := money.Micros(*to)
+	a.to(&sum, money.Micros(v))
+	*to = int64(sum)
+}
+
+// size adds how large v is, whatever its sign. While the sizes of all that is
+// added fit in 64 bits, so does the sum of any part of it.
+func (a *adder) size(to *int64, v int64) {
+	if v == math.MinInt64 {
+		a.over = true
+		return
+	}
+	a.count(to, max(v, -v))
+}
+
+// addTo adds into an estimate's figure, which begins unknown.
+func (a *adder) addTo(to **int64, v int64) {
+	if *to == nil {
+		*to = new(int64)
+	}
+	a.count(*to, v)
 }
 
 // ------------------------------------------------------------- one run

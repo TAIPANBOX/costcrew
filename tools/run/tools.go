@@ -485,6 +485,9 @@ func runKPIsTool(_ context.Context, db, _ *sql.DB, args json.RawMessage) (string
 		if !k.Meets {
 			meets = "misses"
 		}
+		if k.NoNumber {
+			meets = "no numeric target"
+		}
 		fmt.Fprintf(&b, "%-28s %s (target %s, %s)\n", k.Name, k.ShownUnit(), k.Target, meets)
 		if k.Open {
 			fmt.Fprintf(&b, "  %s\n", k.Note)

@@ -48,12 +48,18 @@ package connectors
 //	ChargeClass  null, or "Correction" (the only non-null value 1.2 allows)
 //	InvoiceId    carried to charges.invoice_id, as the gateway reader does
 //	Tags         a JSON object (the 1.2 Key-Value Format); the team comes
-//	             from one key of it, named by the team_tag setting
+//	             from one key of it, named by the team_tag setting, and the
+//	             agent from the key agent_tag names (invariant 123)
+//	ResourceId, SkuMeter, ConsumedQuantity, ConsumedUnit
+//	             kept for the run page; SkuMeter also picks the component
+//	EffectiveCost
+//	             what is divided among runs where a row carries it, and
+//	             BilledCost where it does not (invariant 123)
 //	x_Tags       Google's BigQuery FOCUS view calls its tags x_Tags and makes
 //	             them a repeated {Key, Value} record, which a flattened CSV
 //	             carries as a JSON list; read as a fallback when Tags is absent
 //
-// Everything else in the file (EffectiveCost, ResourceId, RegionId, the
+// Everything else in the file (RegionId, the
 // pricing and commitment columns, AWS's x_ columns) is read by the CSV parser
 // and ignored by this reader.
 //
@@ -114,13 +120,17 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/TAIPANBOX/costcrew/internal/money"
+	"github.com/TAIPANBOX/costcrew/internal/plainname"
 )
 
 // cloudSpec says what one registered connector is. The two share one engine
@@ -167,6 +177,9 @@ const (
 	cloudMaxTagsBytes    = 64 << 10 // the Tags cell
 	cloudMaxCostBytes    = 64
 	cloudMaxTeamBytes    = 128
+	cloudMaxAgentBytes   = 256
+	cloudMaxResource     = 2048
+	cloudMaxMapEntries   = 64
 	cloudMaxFiles        = 50_000
 	cloudMaxSubAccounts  = 10_000 // distinct ids tracked for the sentence
 	cloudRefusalsShown   = 20
@@ -196,6 +209,24 @@ CREATE INDEX IF NOT EXISTS cloud_focus_rows_day ON cloud_focus_rows(connector, d
 CREATE INDEX IF NOT EXISTS cloud_focus_rows_path ON cloud_focus_rows(connector, path);
 `
 
+// ensureCloudFocusSchema creates the raw rows' table and adds the columns of
+// invariant 123, each NULL on a row imported before it. It runs from
+// EnsureFocusSchema, so on every start.
+func ensureCloudFocusSchema(db *sql.DB) error {
+	if _, err := db.Exec(cloudFocusSchema); err != nil {
+		return fmt.Errorf("creating cloud_focus_rows: %w", err)
+	}
+	for _, c := range []string{"resource_id TEXT", "agent TEXT", "sku_meter TEXT", "consumed_quantity TEXT",
+		"consumed_unit TEXT", "component TEXT",
+		"split_microusd INTEGER", "split_basis TEXT", "period_start TEXT", "period_end TEXT", "undivided TEXT"} {
+		if _, err := db.Exec(`ALTER TABLE cloud_focus_rows ADD COLUMN ` + c); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding cloud_focus_rows.%s: %w", c, err)
+		}
+	}
+	return nil
+}
+
 func cloudFocusReader(spec cloudSpec) Reader {
 	return func(db *sql.DB, cfg map[string]string, opt ImportOptions) (string, error) {
 		return readCloudFocus(spec, db, cfg, opt)
@@ -209,6 +240,9 @@ type cloudConfig struct {
 	maxFileMB            int64
 	maxUnpackedMB        int64
 	teamKeys             []string
+	agentKeys            []string
+	components           []componentRule
+	models               modelSet
 	providers            map[string]bool // lower-cased
 	providerList         string
 	minuteTimes          bool
@@ -266,6 +300,12 @@ func parseCloudConfig(spec cloudSpec, cfg map[string]string) (cloudConfig, error
 	if c.teamKeys, err = settingList(cfg, "team_tag", []string{"team"}); err != nil {
 		return c, err
 	}
+	if c.agentKeys, err = agentTagKeys(cfg); err != nil {
+		return c, err
+	}
+	if c.components, err = parseComponentMap(cfg["component_map"]); err != nil {
+		return c, err
+	}
 	names, err := settingList(cfg, "provider_names", spec.providers)
 	if err != nil {
 		return c, err
@@ -279,6 +319,209 @@ func parseCloudConfig(spec cloudSpec, cfg map[string]string) (cloudConfig, error
 	return c, nil
 }
 
+// componentRule maps the rows of one service, and optionally of one meter of
+// it, to a component of a run (invariant 123).
+type componentRule struct {
+	component, service, meter string
+}
+
+// CloudComponents are the run components a cloud bill row can be mapped to. A
+// model is not one: the gateway measured that money.
+var CloudComponents = []string{"compute", "memory", "storage", "tools"}
+
+// parseComponentMap reads "component=ServiceName[|SkuMeter]; ...". A name ends
+// in * to match what it begins with, both are compared without case, and the
+// first rule that matches a row decides it. A setting that cannot be read
+// refuses the import, as every limit does.
+//
+// Three settings that would divide money twice or by chance are refused too: a
+// name of fewer than componentPrefixMin characters before its *, a second = (a
+// rule with its ; left out) and a rule for what an earlier one has.
+func parseComponentMap(raw string) ([]componentRule, error) {
+	var out []componentRule
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		bad := func(why string) error {
+			return fmt.Errorf("component_map: %q %s; write component=ServiceName or component=ServiceName|SkuMeter, "+
+				"separated by ;", truncateForMessage(part), why)
+		}
+		component, match, ok := strings.Cut(part, "=")
+		component = strings.ToLower(strings.TrimSpace(component))
+		if !ok {
+			return nil, bad("has no =")
+		}
+		if !slices.Contains(CloudComponents, component) {
+			return nil, bad("names no component (" + strings.Join(CloudComponents, ", ") + ")")
+		}
+		if strings.Contains(match, "=") {
+			return nil, bad("has more than one =")
+		}
+		service, meter, hasMeter := strings.Cut(match, "|")
+		service, meter = strings.TrimSpace(service), strings.TrimSpace(meter)
+		if service == "" || service == "*" || (hasMeter && meter == "") {
+			return nil, bad("names no service or no meter")
+		}
+		if prefix, ok := strings.CutSuffix(service, "*"); ok && utf8.RuneCountInString(strings.TrimSpace(prefix)) < componentPrefixMin {
+			return nil, bad(fmt.Sprintf("has fewer than %d characters before the *, which is too many services", componentPrefixMin))
+		}
+		key := strings.ToLower(service + "|" + meter)
+		if seen[key] {
+			return nil, bad("repeats an earlier entry, and only the first would count")
+		}
+		seen[key] = true
+		if len(service) > cloudMaxFieldBytes || len(meter) > cloudMaxFieldBytes {
+			return nil, bad("is too long")
+		}
+		if len(out) >= cloudMaxMapEntries {
+			return nil, fmt.Errorf("component_map has more than %d entries", cloudMaxMapEntries)
+		}
+		out = append(out, componentRule{component, service, meter})
+	}
+	return out, nil
+}
+
+// componentPrefixMin is the shortest name component_map takes before a *: "A*"
+// is most of AWS.
+const componentPrefixMin = 3
+
+// The columns the divided amount can come from, as split_basis stores them.
+const (
+	EffectiveCost = "EffectiveCost"
+	BilledCost    = "BilledCost"
+)
+
+// Why a stored row is not divided among runs, as undivided stores it.
+const (
+	UndividedLong  = "longer than a day"
+	UndividedTwice = "in two files"
+)
+
+// modelServices are the services whose money the gateway has already measured,
+// call by call, so a bill row of one is never a run's compute or tools. They are
+// the names a FOCUS export gives the model products of the three clouds, as far
+// as their public documents name them, and the products the aws-cur2 connector
+// is told to read as model spend.
+var modelServices = []string{"Amazon Bedrock", "Azure OpenAI", "Azure OpenAI Service", "Cognitive Services",
+	"Foundry Models", "Vertex AI", "Gemini API", "Generative Language API"}
+
+// bedrockEdition ends the service name of a model sold through AWS Marketplace:
+// "Claude Haiku 4.5 (Amazon Bedrock Edition)".
+const bedrockEdition = "amazonbedrockedition"
+
+// plainService is a service name without case, blanks or marks, so that the
+// product code AmazonBedrock and the name Amazon Bedrock are one.
+func plainService(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, name)
+}
+
+type modelSet map[string]bool
+
+// readModelServices is modelServices and the product_codes of aws-cur2.
+func readModelServices(db *sql.DB) (modelSet, error) {
+	conn, err := Load(db, awsCURID)
+	if err != nil {
+		return nil, err
+	}
+	codes, err := settingList(conn.Config, "product_codes", nil)
+	if err != nil {
+		codes = nil // that connector refuses its own setting by name
+	}
+	out := modelSet{}
+	for _, n := range append(slices.Clone(modelServices), codes...) {
+		out[plainService(n)] = true
+	}
+	return out, nil
+}
+
+func (m modelSet) has(service string) bool {
+	plain := plainService(service)
+	return m[plain] || strings.HasSuffix(plain, bedrockEdition)
+}
+
+// checkCloudSave refuses, before they are stored, the settings of invariant 123
+// that an import would refuse or could never use.
+func checkCloudSave(db *sql.DB, cfg map[string]string) error {
+	if _, err := agentTagKeys(cfg); err != nil {
+		return err
+	}
+	rules, err := parseComponentMap(cfg["component_map"])
+	if err != nil || len(rules) == 0 {
+		return err
+	}
+	models, err := readModelServices(db)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if models.has(r.service) {
+			return fmt.Errorf("component_map: %s is a model service, and the gateway has measured its money already; "+
+				"divided again it would be counted twice", truncateForMessage(r.service))
+		}
+	}
+	return nil
+}
+
+// agentTagKeys is the agent_tag setting. A key is a name this console prints.
+func agentTagKeys(cfg map[string]string) ([]string, error) {
+	keys, err := settingList(cfg, "agent_tag", []string{"agent"})
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		if why := plainname.Check("agent_tag", k, cloudMaxTeamBytes); why != "" {
+			return nil, errors.New(why)
+		}
+	}
+	return keys, nil
+}
+
+// component is what component_map makes of a row; model is true for a row a
+// rule matches and a model service sold, which is no component.
+func (c cloudConfig) component(service, meter string) (name string, model bool) {
+	name = componentOf(c.components, service, meter)
+	if name != "" && c.models.has(service) {
+		return "", true
+	}
+	return name, false
+}
+
+// matches is one name of a rule against one cell.
+func matches(pattern, value string) bool {
+	if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
+		return len(value) >= len(prefix) && strings.EqualFold(value[:len(prefix)], prefix)
+	}
+	return strings.EqualFold(pattern, value)
+}
+
+func componentOf(rules []componentRule, service, meter string) string {
+	for _, r := range rules {
+		if matches(r.service, service) && (r.meter == "" || matches(r.meter, meter)) {
+			return r.component
+		}
+	}
+	return ""
+}
+
+var quantityRe = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
+
+// optionalText is a cell this reader keeps when it is plain text within max and
+// drops otherwise: an optional column never costs a row its money.
+func optionalText(v string, max int) string {
+	if len(v) > max || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return v
+}
+
 // ------------------------------------------------------------------- reading
 
 func readCloudFocus(spec cloudSpec, db *sql.DB, cfg map[string]string, opt ImportOptions) (string, error) {
@@ -289,8 +532,8 @@ func readCloudFocus(spec cloudSpec, db *sql.DB, cfg map[string]string, opt Impor
 	if err := EnsureFocusSchema(db); err != nil {
 		return "", err
 	}
-	if _, err := db.Exec(cloudFocusSchema); err != nil {
-		return "", fmt.Errorf("creating cloud_focus_rows: %w", err)
+	if conf.models, err = readModelServices(db); err != nil {
+		return "", err
 	}
 	path := strings.TrimSpace(cfg["path"])
 	if path == "" {
@@ -338,13 +581,20 @@ func readCloudFocus(spec cloudSpec, db *sql.DB, cfg map[string]string, opt Impor
 		}
 		ins, err := tx.Prepare(`INSERT INTO cloud_focus_rows
 			(connector, file_sha256, row_no, path, day, service, team, category,
-			 charge_class, billed_microusd, invoice_id, sub_account_id)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+			 charge_class, billed_microusd, invoice_id, sub_account_id,
+			 resource_id, agent, sku_meter, consumed_quantity, consumed_unit, component,
+			 split_microusd, split_basis, period_start, period_end, undivided)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(connector, file_sha256, row_no) DO UPDATE SET
 			  path=excluded.path, day=excluded.day, service=excluded.service,
 			  team=excluded.team, category=excluded.category,
 			  charge_class=excluded.charge_class, billed_microusd=excluded.billed_microusd,
-			  invoice_id=excluded.invoice_id, sub_account_id=excluded.sub_account_id`)
+			  invoice_id=excluded.invoice_id, sub_account_id=excluded.sub_account_id,
+			  resource_id=excluded.resource_id, agent=excluded.agent, sku_meter=excluded.sku_meter,
+			  consumed_quantity=excluded.consumed_quantity, consumed_unit=excluded.consumed_unit,
+			  component=excluded.component, split_microusd=excluded.split_microusd,
+			  split_basis=excluded.split_basis, period_start=excluded.period_start,
+			  period_end=excluded.period_end, undivided=excluded.undivided`)
 		if err != nil {
 			return "", err
 		}
@@ -537,6 +787,9 @@ func readCloudFocus(spec cloudSpec, db *sql.DB, cfg map[string]string, opt Impor
 	}
 
 	if !opt.DryRun {
+		if err := settleDivision(tx, spec.id, conf, files, seen, sum); err != nil {
+			return "", err
+		}
 		if err := deriveCloudCharges(tx, spec, touched); err != nil {
 			return "", err
 		}
@@ -772,7 +1025,10 @@ func processCloudFile(spec cloudSpec, conf cloudConfig, f cloudFile, sha string,
 		}
 		if _, err := w.ins.Exec(w.connector, sha, rowNo, f.rel, row.Day, row.Service,
 			nullIfEmpty(row.Team), row.Category, nullIfEmpty(row.Class), int64(row.Micros),
-			nullIfEmpty(row.Invoice), nullIfEmpty(row.SubAccount)); err != nil {
+			nullIfEmpty(row.Invoice), nullIfEmpty(row.SubAccount), nullIfEmpty(row.ResourceID),
+			nullIfEmpty(row.Agent), nullIfEmpty(row.SkuMeter), nullIfEmpty(row.Quantity),
+			nullIfEmpty(row.Unit), nullIfEmpty(row.Component), int64(row.Divided), row.Basis,
+			row.Start, row.End, nullIfEmpty(row.Undivided)); err != nil {
 			return nil, nil, fmt.Errorf("row %d: writing to cloud_focus_rows: %w", rowNo, err)
 		}
 	}
@@ -813,6 +1069,15 @@ type cloudRow struct {
 	Micros                       money.Micros
 	TeamFound, TagUnusable       bool
 	Multiday                     bool
+
+	ResourceID, Agent, SkuMeter, Quantity, Unit, Component string
+
+	// Invariant 123: the amount to divide among runs and the column it is
+	// from, the charge period, and why the row is not divided, if it is not.
+	Divided                      money.Micros
+	Basis, Start, End, Undivided string
+	EffectiveUnread              bool // an EffectiveCost that is no amount
+	AgentUnusable, Model         bool
 }
 
 func fieldTooLong(name, v string) error {
@@ -874,6 +1139,14 @@ func parseCloudRow(conf cloudConfig, rec []string, col map[string]int, tagCol in
 		return row, fmt.Errorf("BilledCost %q does not parse as a decimal amount", costStr)
 	}
 	row.Micros = micros
+	row.Divided, row.Basis = micros, BilledCost
+	if v := field("EffectiveCost"); v != "" {
+		if effective, err := parseFocusDecimal(v); err == nil {
+			row.Divided, row.Basis = effective, EffectiveCost
+		} else {
+			row.EffectiveUnread = true
+		}
+	}
 
 	startStr, endStr := field("ChargePeriodStart"), field("ChargePeriodEnd")
 	st, err := parseCloudTime(conf, startStr)
@@ -904,6 +1177,10 @@ func parseCloudRow(conf cloudConfig, rec []string, col map[string]int, tagCol in
 	}
 	row.Multiday = span > 24*time.Hour
 	row.Day = st.Format("2006-01-02")
+	row.Start, row.End = st.Format(time.RFC3339), en.Format(time.RFC3339)
+	if row.Multiday {
+		row.Undivided = UndividedLong
+	}
 
 	if hasTags && tagCol < len(rec) {
 		team, found, unusable, err := teamFromTags(rec[tagCol], conf.teamKeys)
@@ -911,7 +1188,23 @@ func parseCloudRow(conf cloudConfig, rec []string, col map[string]int, tagCol in
 			return row, err
 		}
 		row.Team, row.TeamFound, row.TagUnusable = team, found, unusable
+		// The cell parsed for the team; an agent value that cannot be used is
+		// no agent, never a lost row.
+		agent, _, unusable, err := tagValue(rec[tagCol], conf.agentKeys, cloudMaxAgentBytes)
+		if err != nil {
+			return row, err
+		}
+		if row.AgentUnusable = unusable || plainname.Check("agent", agent, cloudMaxAgentBytes) != ""; !row.AgentUnusable {
+			row.Agent = agent
+		}
 	}
+	row.ResourceID = optionalText(field("ResourceId"), cloudMaxResource)
+	row.SkuMeter = optionalText(field("SkuMeter"), cloudMaxFieldBytes)
+	row.Unit = optionalText(field("ConsumedUnit"), cloudMaxTeamBytes)
+	if q := field("ConsumedQuantity"); len(q) <= cloudMaxCostBytes && quantityRe.MatchString(q) {
+		row.Quantity = q
+	}
+	row.Component, row.Model = conf.component(row.Service, row.SkuMeter)
 	return row, nil
 }
 
@@ -1009,6 +1302,11 @@ func expandExponent(mant string, exp int) (string, bool) {
 // cost. Keys are tried in the order the team_tag setting lists them, exact
 // first, then ignoring case.
 func teamFromTags(raw string, keys []string) (team string, found, unusable bool, err error) {
+	return tagValue(raw, keys, cloudMaxTeamBytes)
+}
+
+// tagValue is teamFromTags' rule with the byte limit of the value asked for.
+func tagValue(raw string, keys []string, limit int) (value string, found, unusable bool, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "null" {
 		return "", false, false, nil
@@ -1068,7 +1366,7 @@ func teamFromTags(raw string, keys []string) (team string, found, unusable bool,
 		if v == "" {
 			continue
 		}
-		if len(v) > cloudMaxTeamBytes || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		if len(v) > limit || strings.IndexFunc(v, unicode.IsControl) >= 0 {
 			return "", false, true, nil
 		}
 		return v, true, false, nil
@@ -1095,6 +1393,16 @@ type cloudSummary struct {
 	ByCategory   map[string]money.Micros
 	Tagged       int
 	TagUnusable  int
+	Mapped       int // rows component_map gives a component
+	MappedAgent  int // of them, those carrying an agent tag
+	Effective    int // of them, those whose EffectiveCost is divided
+	MappedLong   int // of them, those longer than a day
+	BadEffective int // of them, those whose EffectiveCost is no amount
+	BadAgent     int // agent tag values that cannot be used
+	Model        int // rows component_map matches and a model service sold
+	Models       map[string]bool
+	Kept         int // stored rows of files no longer in the folder
+	Twice        []string
 	Negative     int
 	Multiday     int
 	Corrections  int
@@ -1107,7 +1415,7 @@ type cloudSummary struct {
 
 func newCloudSummary(conf cloudConfig) *cloudSummary {
 	return &cloudSummary{conf: conf, Days: map[string]bool{}, Subs: map[string]bool{},
-		ByCategory: map[string]money.Micros{}}
+		ByCategory: map[string]money.Micros{}, Models: map[string]bool{}}
 }
 
 func (s *cloudSummary) refuse(reason string) {
@@ -1154,6 +1462,30 @@ func (s *cloudSummary) accept(r cloudRow) error {
 	if r.TagUnusable {
 		s.TagUnusable++
 	}
+	if r.Component != "" {
+		s.Mapped++
+		if r.Agent != "" {
+			s.MappedAgent++
+		}
+		if r.Basis == EffectiveCost {
+			s.Effective++
+		}
+		if r.EffectiveUnread {
+			s.BadEffective++
+		}
+		if r.Multiday {
+			s.MappedLong++
+		}
+	}
+	if r.AgentUnusable {
+		s.BadAgent++
+	}
+	if r.Model {
+		s.Model++
+		if len(s.Models) < cloudMaxSettingItems {
+			s.Models[r.Service] = true
+		}
+	}
 	if r.Micros < 0 {
 		s.Negative++
 	}
@@ -1197,6 +1529,18 @@ func (s *cloudSummary) merge(o *cloudSummary) {
 		s.ByCategory[c] += m
 	}
 	s.Tagged += o.Tagged
+	s.Mapped += o.Mapped
+	s.MappedAgent += o.MappedAgent
+	s.Effective += o.Effective
+	s.BadEffective += o.BadEffective
+	s.MappedLong += o.MappedLong
+	s.BadAgent += o.BadAgent
+	s.Model += o.Model
+	for m := range o.Models {
+		if len(s.Models) < cloudMaxSettingItems {
+			s.Models[m] = true
+		}
+	}
 	s.TagUnusable += o.TagUnusable
 	s.Negative += o.Negative
 	s.Multiday += o.Multiday
@@ -1235,6 +1579,11 @@ func (s *cloudSummary) Sentence(dryRun bool) string {
 	if s.Rows > 0 {
 		fmt.Fprintf(&b, " %d of %d row%s carry the team tag (%s); %d have none and land in the shared pot.",
 			s.Tagged, s.Rows, plural(s.Rows), strings.Join(s.conf.teamKeys, ", "), s.Rows-s.Tagged)
+	}
+	if len(s.conf.components) > 0 {
+		fmt.Fprintf(&b, " %d row%s map to a run component (component_map), %d of them with an agent tag (%s); "+
+			"only those are divided among runs.", s.Mapped, plural(s.Mapped), s.MappedAgent, strings.Join(s.conf.agentKeys, ", "))
+		b.WriteString(s.divisionSentences(dryRun))
 	}
 	if n := s.TagUnusable; n > 0 {
 		fmt.Fprintf(&b, " %d team tag value%s too long or not text, left out.", n, plural(n))
@@ -1283,6 +1632,44 @@ func (s *cloudSummary) Sentence(dryRun bool) string {
 	return b.String()
 }
 
+// divisionSentences says what of the mapped rows is not divided among runs, or
+// not as the bill states it (invariant 123).
+func (s *cloudSummary) divisionSentences(dryRun bool) string {
+	var b strings.Builder
+	if s.Mapped > 0 {
+		fmt.Fprintf(&b, " The amount divided is EffectiveCost on %d of the mapped rows and BilledCost on %d.", s.Effective, s.Mapped-s.Effective)
+	}
+	if n := s.BadEffective; n > 0 {
+		fmt.Fprintf(&b, " %d mapped row%s an EffectiveCost that is not an amount, so BilledCost stands in.", n, map[bool]string{true: " has", false: "s have"}[n == 1])
+	}
+	if n := s.BadAgent; n > 0 {
+		fmt.Fprintf(&b, " %d agent tag value%s cannot be used (too long, not plain text, or read by a spreadsheet as a formula), so the row%s no agent.",
+			n, plural(n), map[bool]string{true: " has", false: "s have"}[n == 1])
+	}
+	if n := s.Model; n > 0 {
+		names := make([]string, 0, len(s.Models))
+		for m := range s.Models {
+			names = append(names, m)
+		}
+		sort.Strings(names)
+		fmt.Fprintf(&b, " %d row%s of a model service (%s) %s not divided although component_map matches: the gateway has measured that money already.",
+			n, plural(n), strings.Join(names, ", "), map[bool]string{true: "is", false: "are"}[n == 1])
+	}
+	if n := s.MappedLong; n > 0 {
+		fmt.Fprintf(&b, " %d mapped row%s longer than a day and not divided: that takes a daily or hourly export.", n, map[bool]string{true: " is", false: "s are"}[n == 1])
+	}
+	for _, t := range s.Twice {
+		b.WriteString(" " + t)
+	}
+	if n := s.Kept; n > 0 {
+		fmt.Fprintf(&b, " %d row%s kept from files no longer in the folder: component_map is applied to them too, and their agent is the one read then.", n, plural(n))
+	}
+	if dryRun {
+		b.WriteString(" An import also applies component_map to the rows stored before and looks for one period in two files.")
+	}
+	return b.String()
+}
+
 // exactMicros prints an amount the way money.Micros.String does, except under
 // a cent, where it prints all six decimals: String shows four, so a real
 // -0.000005 would read "-0.0000", which looks like nothing and is not.
@@ -1294,6 +1681,174 @@ func exactMicros(m money.Micros) string {
 		return fmt.Sprintf("-0.%06d", -int64(m))
 	}
 	return fmt.Sprintf("0.%06d", int64(m))
+}
+
+// ------------------------------------------------------- division among runs
+
+// settleDivision brings every stored row of the connector, not only the ones
+// just read, to the component_map in force, and marks the days two files both
+// deliver, which are not divided (invariant 123). It runs inside the import's
+// transaction and touches no column the bill's own pages read.
+func settleDivision(tx *sql.Tx, connector string, conf cloudConfig, files []cloudFile, shas map[string]bool, sum *cloudSummary) error {
+	pairs, err := tx.Query(`SELECT DISTINCT service, COALESCE(sku_meter,'') FROM cloud_focus_rows WHERE connector=?`, connector)
+	if err != nil {
+		return err
+	}
+	defer pairs.Close()
+	var of [][3]any
+	for pairs.Next() {
+		var service, meter string
+		if err := pairs.Scan(&service, &meter); err != nil {
+			return err
+		}
+		if component, _ := conf.component(service, meter); component != "" {
+			of = append(of, [3]any{service, meter, component})
+		}
+	}
+	if err := pairs.Err(); err != nil {
+		return err
+	}
+	pairs.Close()
+	for _, q := range []string{`DROP TABLE IF EXISTS temp.component_of`,
+		`CREATE TEMP TABLE component_of(service TEXT, meter TEXT, component TEXT, PRIMARY KEY(service, meter))`} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	for _, v := range of {
+		if _, err := tx.Exec(`INSERT INTO temp.component_of VALUES(?,?,?)`, v[0], v[1], v[2]); err != nil {
+			return err
+		}
+	}
+	const now = `(SELECT m.component FROM temp.component_of m WHERE m.service=cloud_focus_rows.service AND m.meter=COALESCE(sku_meter,''))`
+	if _, err := tx.Exec(`UPDATE cloud_focus_rows SET component=`+now+` WHERE connector=? AND component IS NOT `+now, connector); err != nil {
+		return fmt.Errorf("applying component_map to the stored rows: %w", err)
+	}
+	if _, err := tx.Exec(`DROP TABLE temp.component_of`); err != nil {
+		return err
+	}
+	if sum.Kept, err = rowsOfGoneFiles(tx, connector, files, shas); err != nil {
+		return err
+	}
+	return markTwice(tx, connector, sum)
+}
+
+// rowsOfGoneFiles counts the stored rows whose file is not in the folder any
+// more, under its name or, renamed, by its bytes.
+func rowsOfGoneFiles(tx *sql.Tx, connector string, files []cloudFile, shas map[string]bool) (int, error) {
+	here := map[string]bool{}
+	for _, f := range files {
+		here[f.rel] = true
+	}
+	rows, err := tx.Query(`SELECT path, file_sha256, COUNT(*) FROM cloud_focus_rows WHERE connector=? GROUP BY 1,2`, connector)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	kept := 0
+	for rows.Next() {
+		var path, sha string
+		var n int
+		if err := rows.Scan(&path, &sha, &n); err != nil {
+			return 0, err
+		}
+		if !here[path] && !shas[sha] {
+			kept += n
+		}
+	}
+	return kept, rows.Err()
+}
+
+// dividedRowSQL is a row whose money goes to runs, or would but for the mark
+// markTwice sets.
+const dividedRowSQL = `connector=? AND component IS NOT NULL AND agent IS NOT NULL
+	AND category IN ('Usage','Credit','Adjustment') AND undivided IS NOT '` + UndividedLong + `'`
+
+// markTwice finds files that hold the same bill line, which is one period
+// delivered twice (two exports, or a sync that kept an old version), and marks
+// the rows of the days those files both hold. A line is the same when what it
+// says is, however the amount is written, and InvoiceId is not looked at,
+// because the provider fills it in when it closes the month. Two lines alike in
+// one file are the bill's own. aws-cur2 refuses such a folder whole; here the
+// bill's own pages keep their figures and only the division is refused.
+func markTwice(tx *sql.Tx, connector string, sum *cloudSummary) error {
+	if _, err := tx.Exec(`UPDATE cloud_focus_rows SET undivided=NULL WHERE connector=? AND undivided='`+UndividedTwice+`'`, connector); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT DISTINCT shas FROM (SELECT group_concat(DISTINCT file_sha256) AS shas
+		FROM cloud_focus_rows WHERE `+dividedRowSQL+` AND split_microusd<>0
+		GROUP BY period_start, period_end, service, category, charge_class, billed_microusd, split_microusd, agent, team,
+			sub_account_id, resource_id, sku_meter, consumed_quantity, consumed_unit
+		HAVING COUNT(DISTINCT file_sha256)>1) ORDER BY 1`, connector)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	// Files that share a line, directly or through another, are one group.
+	leader := map[string]string{}
+	var find func(string) string
+	find = func(s string) string {
+		if leader[s] == "" || leader[s] == s {
+			leader[s] = s
+			return s
+		}
+		leader[s] = find(leader[s])
+		return leader[s]
+	}
+	for rows.Next() {
+		var list string
+		if err := rows.Scan(&list); err != nil {
+			return err
+		}
+		shas := strings.Split(list, ",")
+		for _, s := range shas[1:] {
+			leader[find(s)] = find(shas[0])
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	groups := map[string][]string{}
+	for s := range leader {
+		groups[find(s)] = append(groups[find(s)], s)
+	}
+	var sentences []string
+	for _, shas := range groups {
+		list, err := json.Marshal(shas)
+		if err != nil {
+			return err
+		}
+		const inGroup = ` AND file_sha256 IN (SELECT value FROM json_each(?))`
+		const days = `SELECT day FROM cloud_focus_rows WHERE ` + dividedRowSQL + inGroup + ` GROUP BY day HAVING COUNT(DISTINCT file_sha256)>1`
+		var first, last, names string
+		var n int
+		if err := tx.QueryRow(`SELECT MIN(day), MAX(day) FROM (`+days+`)`, connector, string(list)).Scan(&first, &last); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(`SELECT COUNT(*), group_concat(path, ', ') FILTER (WHERE at<=5) FROM (
+			SELECT path, row_number() OVER (ORDER BY path) AS at FROM (SELECT DISTINCT path FROM cloud_focus_rows
+			WHERE connector=?`+inGroup+`))`, connector, string(list)).Scan(&n, &names); err != nil {
+			return err
+		}
+		if n > 5 {
+			names += fmt.Sprintf(" and %d more", n-5)
+		}
+		if _, err := tx.Exec(`UPDATE cloud_focus_rows SET undivided='`+UndividedTwice+`' WHERE `+dividedRowSQL+inGroup+
+			` AND day IN (`+days+`)`, connector, string(list), connector, string(list)); err != nil {
+			return err
+		}
+		sentences = append(sentences, fmt.Sprintf("%d files hold the same bill lines (%s): one period delivered twice. The days they share, "+
+			"%s to %s, are divided among no runs, because they would count twice; keep one delivery per period in the folder and import again.",
+			n, names, first, last))
+	}
+	sort.Strings(sentences)
+	if len(sentences) > cloudRefusalsShown {
+		rest := len(sentences) - cloudRefusalsShown
+		sentences = append(sentences[:cloudRefusalsShown], fmt.Sprintf("And %d more groups of such files.", rest))
+	}
+	sum.Twice = sentences
+	return nil
 }
 
 // ------------------------------------------------------------- derived rows

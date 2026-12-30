@@ -234,7 +234,7 @@ func TestTheAIPageOpensOnAMonthTooLargeToAddUp(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("/ai answers %d", code)
 	}
-	says(t, "/ai", reads(t, body, `id="cost-per-outcome"`, "By agent"), "No figure: the month's amounts are too large to add up")
+	says(t, "/ai", reads(t, body, `id="cost-per-outcome"`, "By agent"), "No figure: the amounts are too large to add up")
 	if table := reads(t, body, `<h2>Price and volume`, `id="cost-per-outcome"`); !strings.Contains(table, " 1 ") || strings.Contains(table, "fixed ratio") {
 		t.Errorf("the actions went with the figure:\n%s", table)
 	}

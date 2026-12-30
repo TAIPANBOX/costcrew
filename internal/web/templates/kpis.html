@@ -18,6 +18,7 @@
         <td class="tight">{{.Target}}</td>
         <td class="tight">
           {{if .Blocked}}<span class="chip dismissed">cannot be computed</span>
+          {{else if .NoNumber}}<span class="chip grain">no numeric target</span>
           {{else if .Meets}}<span class="chip accepted">meets</span>
           {{else}}<span class="chip open">below</span>{{end}}
         </td>

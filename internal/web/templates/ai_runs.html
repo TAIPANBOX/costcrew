@@ -68,8 +68,9 @@
   {{end}}
 </div>
 
-<div class="panel">
+<div class="panel" id="by-run">
   <h2>By run</h2>
+  {{if .RunsRefused}}<div class="body"><p>No table: {{.RunsRefused}}.</p></div>{{else}}
   <div class="body">
     <p class="note">Largest spend first. A model's share is its part of the run's spend; a call the gateway priced at its fallback rate is an estimate, kept out of spend and of every share, and shown apart. "Killed" means the gateway refused a call because the run had been killed; a kill that no later call ran into is not in the export. A blocked call costs nothing.</p>
   </div>
@@ -79,7 +80,7 @@
     <tbody>
     {{range .Runs}}
       <tr>
-        <td>{{if .RunID}}<code>{{.RunID}}</code>{{else}}<span class="note">no run id on the row</span>{{end}}<span class="sub">{{.First}} to {{.Last}}</span></td>
+        <td>{{if .RunID}}<code>{{.RunID}}</code>{{else}}<span class="note">no run id on the row</span>{{end}}<span class="sub">{{.First}} to {{.Last}}{{if .RunID}}, <a href="{{.Href}}">cost by component</a>{{end}}</span></td>
         <td class="num">{{.Cost}}{{if or .FallbackCalls .FallbackCost}}<span class="sub">+ {{.FallbackCost}} fallback-priced, not in spend</span>{{end}}</td>
         <td class="num">{{.Calls}}{{if .BlockedCalls}}<span class="sub">{{.BlockedCalls}} blocked: {{.BlockedText}}</span>{{end}}</td>
         <td>{{if .Switched}}<span class="chip triaged">model switch</span> {{end}}{{range $i, $m := .Models}}{{if $i}} then {{end}}<code>{{$m.Model}}</code> {{$m.Share}}<span class="sub">{{$m.Calls}} {{plural $m.Calls "call" "calls"}}, {{$m.Cost}}{{if $m.FallbackCost}}, + {{$m.FallbackCost}} fallback-priced{{end}}</span>{{end}}{{if .Switched}}<span class="sub">last call on <code>{{.LastModel}}</code></span>{{end}}</td>
@@ -92,7 +93,7 @@
     </tbody>
   </table>
   </div>
-  {{if .Rest}}<div class="body"><p class="note">And {{.Rest}} more {{plural .Rest "run" "runs"}} spending {{.RestCost}} between them{{if .RestFallback}}, and {{.RestFallback}} fallback-priced that is not in spend{{end}}, not listed.</p></div>{{end}}
+  {{if .Rest}}<div class="body"><p class="note">And {{.Rest}} more {{plural .Rest "run" "runs"}} spending {{.RestCost}} between them{{if .RestFallback}}, and {{.RestFallback}} fallback-priced that is not in spend{{end}}, not listed.</p></div>{{end}}{{end}}
 </div>
 {{else}}
 <div class="panel">
@@ -101,5 +102,65 @@
     <p>A run is named by the gateway, on each call it settles. Point the <a href="/connectors/tokenfuse-focus">TokenFuse FOCUS export</a> connector at the folder its export writes to, and every run in it is listed here. The generated estate this console starts with has no runs: its charges carry a model and a team, never a run.</p>
   </div>
 </div>
+{{end}}
+{{with .Cloud}}
+{{if .Refused}}
+<div class="panel" id="cloud-check">
+  <h2>Cloud bill and runs</h2>
+  <div class="body"><p>No table: the cloud bill's amounts are too large to add up in 64 bits.</p></div>
+</div>
+{{else if .Any}}
+<div class="panel" id="cloud-check">
+  <h2>Cloud bill and runs</h2>
+  <div class="body">
+    <p class="note">Every amount that <code>component_map</code> calls a run's compute, memory, storage or tools is in one of these places, in every month the bill has, and the places add up to the last line. The amount is the row's <code>EffectiveCost</code>, which has the usage a commitment paid for, or its <code>BilledCost</code> where the row carries no other: {{.Effective.Exact}} is <code>EffectiveCost</code> and {{.Billed.Exact}} is <code>BilledCost</code>.</p>
+    <p class="note">An agent's day is divided by how long each of its runs ran in it, from first to last call, idle time included: a run with a call on Monday and one on Wednesday runs all of Tuesday and takes 24 parts of that day to 1 of a run that worked an hour. A call the gateway refused gives no time.</p>
+  </div>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Where it went</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+      <tr><td>Allocated to runs by duration</td><td class="num">{{.Allocated.Exact}}</td></tr>
+      <tr><td>On a day its agent had no run</td><td class="num">{{.NoRun.Exact}}</td></tr>
+      <tr><td>Names no usable agent</td><td class="num">{{.NoAgent.Exact}}</td></tr>
+      <tr><td>In a bill row longer than a day</td><td class="num">{{.Long.Exact}}</td></tr>
+      {{if .Twice}}<tr><td>On a day two files both hold<span class="sub">one period delivered twice, so this is counted twice and divided among no runs; the import names the files</span></td><td class="num">{{.Twice.Exact}}</td></tr>{{end}}
+      <tr><td>Purchase and Tax rows<span class="sub">no run used a fee or a tax</span></td><td class="num">{{.NotUsage.Exact}}</td></tr>
+      <tr><td><strong>Mapped by component_map</strong></td><td class="num">{{.Mapped.Exact}}</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+{{if .LongRows}}
+<div class="panel" id="long-rows">
+  <h2>Bill rows longer than a day</h2>
+  <div class="body"><p class="note">The bill does not say which day of the period used the money, so it is kept whole and no run has a part of it. Dividing it takes a daily or hourly export.</p></div>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Component</th><th>Service</th><th class="num">Not divided</th><th>Period</th><th>Agent</th></tr></thead>
+    <tbody>
+    {{range .LongRows}}<tr><td>{{.Name}}</td><td>{{.Service}}</td><td class="num">{{.Amount.Exact}}</td><td>{{.Start}} to {{.End}}</td><td>{{if .Agent}}{{.Agent}}{{else}}<span class="note">none</span>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  </div>
+  {{if .LongRest}}<div class="body"><p class="note">And {{.LongRest}} older {{plural .LongRest "row" "rows"}}, not listed.</p></div>{{end}}
+</div>
+{{end}}
+{{if .Outside}}
+<div class="panel" id="outside-runs">
+  <h2>Cloud bill not in any run</h2>
+  <div class="body"><p class="note">Money of an agent's compute, memory, storage or tools on a day when no call of that agent went through, in every month the bill has, the latest first. It is allocated to no run and stays here.</p></div>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Component</th><th class="num">Not allocated</th><th>Day</th><th>Agent</th></tr></thead>
+    <tbody>
+    {{range .Outside}}<tr><td>{{.Name}}</td><td class="num">{{.Amount.Exact}}</td><td>{{.Day}}</td><td>{{.Agent}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  </div>
+  {{if .OutsideRest}}<div class="body"><p class="note">And {{.OutsideRest}} older {{plural .OutsideRest "row" "rows"}}, not listed.</p></div>{{end}}
+</div>
+{{end}}
+{{end}}
 {{end}}
 {{end}}

@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/costcrew/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)
-![tests](https://img.shields.io/badge/tests-2137-brightgreen.svg)
+![tests](https://img.shields.io/badge/tests-2206-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Status](https://img.shields.io/badge/enforces-nothing%20by%20design-success.svg)
 
@@ -315,7 +315,12 @@ model in the order the run first called it, with its share: a run that spent
 also says how each run ended as far as the gateway's rows show (killed,
 stopped by its budget or another refusal on its last call, refused once and
 went on, or ran) and which of its calls were forwarded under identity warn
-mode. The gateway's export does not say which door a call came through, and
+mode. A run's own page, `/ai/runs/<run>`, has its cost by component: the
+model's by kind of token as the gateway measured it, estimates in a column of
+their own, and its part of the cloud bill's compute, memory, storage and tools
+once `component_map` names them. A day of an agent's bill is divided among its
+runs by how long each ran, and `/ai/runs` says where every amount that went to
+no run is. The gateway's export does not say which door a call came through, and
 the page says so, unless each door's export is read from its own folder (see
 below).
 
@@ -439,7 +444,7 @@ openrouter engine, from `v0.3.0` onward; sign-in through an identity provider
 `-max-run-tokens`, with `-local-parallel` from `v0.5.0` onward. The `v0.2.0` image has neither
 `-gateway` nor `-behind-tls`: passing `-gateway` to that image exits with
 `flag provided but not defined`. The `costcrew-run` binary in `v0.2.0` already
-accepts its separate `-gateway` flag. Pin `ghcr.io/taipanbox/costcrew:v0.13.0`
+accepts its separate `-gateway` flag. Pin `ghcr.io/taipanbox/costcrew:v0.14.0`
 for the console flags and complete release assets.
 
 Inside the stack, `./up.sh --with-finops` from
@@ -900,9 +905,9 @@ in the estate-gates repository's own PROVEN record:
 ## Gates
 
 ```sh
-go test ./...                        # 2137 tests, 33 packages
+go test ./...                        # 2206 tests, 33 packages
 ./scripts/features-are-bound.sh      # every scenario bound to a named test, both ways
-./scripts/gates-have-teeth.sh        # 902 cases: each gate is made to fail on purpose
+./scripts/gates-have-teeth.sh        # 992 cases: each gate is made to fail on purpose
 make cover                           # statement coverage; CI holds it above .coverage-floor (90.6% measured 2026-11-27, target 90)
 gofmt -l . && go vet ./...
 ```

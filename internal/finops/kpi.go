@@ -19,19 +19,22 @@ import (
 // nothing. So a KPI that cannot be computed says WHY, by name, and the page
 // counts how many did.
 type KPI struct {
-	ID      string
-	Name    string
-	Group   string
-	Value   string
-	Low     string // the lower end, when the figure is a range; Value is then the upper
-	Open    bool   // some of what it would count has no outcome or no price, so it may still move
-	Unit    string
-	Target  string
-	Meets   bool
-	HasVal  bool
-	Blocked string // why it cannot be computed, when it cannot
-	Note    string
-	LeftOut string // the money it does not hold, in a sentence; Note has it too
+	ID     string
+	Name   string
+	Group  string
+	Value  string
+	Low    string // the lower end, when the figure is a range; Value is then the upper
+	Open   bool   // some of what it would count has no outcome or no price, so it may still move
+	Unit   string
+	Target string
+	Meets  bool
+	// NoNumber is true where the target states no number, so it is neither met
+	// nor missed.
+	NoNumber bool
+	HasVal   bool
+	Blocked  string // why it cannot be computed, when it cannot
+	Note     string
+	LeftOut  string // the money it does not hold, in a sentence; Note has it too
 }
 
 // Shown is the value as a person reads it: one figure, or a range.
@@ -50,7 +53,12 @@ func withUnit(v, unit string) string {
 // KPIs computes the library against whatever the console actually holds.
 func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	var out []KPI
-	add := func(k KPI) { out = append(out, k) }
+	add := func(k KPI) {
+		if noNumberTargets[k.Target] {
+			k.NoNumber, k.Meets = true, false
+		}
+		out = append(out, k)
+	}
 
 	// -------------------------------------------------- allocation
 	a, err := Allocate(db, period)
@@ -98,8 +106,8 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	add(KPI{
 		ID: "anomaly-open-money", Name: "Money in open anomalies", Group: "Anomalies",
 		Value: money.Cents(openMoney).String(), Unit: "USD", Target: "as low as it goes",
-		HasVal: true, Meets: openMoney == 0,
-		Note: "What has been noticed and not yet explained.",
+		HasVal: true,
+		Note:   "What has been noticed and not yet explained.",
 	})
 
 	// -------------------------------------------------- the crew
@@ -195,8 +203,8 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	add(KPI{
 		ID: "saas-idle-seats", Name: "Money in unused seats", Group: "SaaS",
 		Value: saasWaste.String(), Unit: "USD/month", Target: "as low as it goes",
-		HasVal: true, Meets: saasWaste == 0,
-		Note: fmt.Sprintf("%d seats issued and not signed into in thirty days.", idle),
+		HasVal: true,
+		Note:   fmt.Sprintf("%d seats issued and not signed into in thirty days.", idle),
 	})
 
 	// -------------------------------------------------- the ones that cannot
@@ -290,6 +298,10 @@ func KPIs(db *sql.DB, period string) ([]KPI, error) {
 	return out, nil
 }
 
+// noNumberTargets are the targets that name a direction and no number. A
+// measure with one is neither met nor missed.
+var noNumberTargets = map[string]bool{"trending up": true, "trending down": true, "as low as it goes": true}
+
 func blockedIf(cond bool, why string) string {
 	if cond {
 		return why
@@ -361,7 +373,7 @@ func KPICounts(ks []KPI) (reporting, blocked, meeting int) {
 			continue
 		}
 		reporting++
-		if k.Meets {
+		if k.Meets && !k.NoNumber {
 			meeting++
 		}
 	}

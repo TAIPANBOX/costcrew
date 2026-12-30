@@ -5770,8 +5770,8 @@ run_case $'runs: a share counted by calls, not spend' \
 	$'TestARunThatSwitchedModelsListsEveryModelWithItsShare' \
 	$'w2-b12-A\'s models, in the order called' \
 	internal/finops/runs.go \
-	$'r.Models[i].share = int64(r.Models[i].Cost) * 1000 / int64(r.Cost)' \
-	$'r.Models[i].share = int64(r.Models[i].Calls) * 1000 / int64(r.Calls)'
+	$'thousandths(int64(r.Models[i].Cost), int64(r.Cost))' \
+	$'thousandths(int64(r.Models[i].Calls), int64(r.Calls))'
 run_case $'runs: a kill is not read' \
 	fail \
 	./internal/finops \
@@ -7735,8 +7735,8 @@ run_case $'refusals: the packet prints a wrapped total' \
 	$'^TestTheAISpendSectionRefusesATotalItCannotAdd$' \
 	$'the section reads' \
 	internal/deliver/packet.go \
-	$'if errors.Is(err, finops.ErrTooLarge) {' \
-	$'if errors.Is(err, nil) {'
+	$'basis, err := finops.PriceBases(db, month)\n	if errors.Is(err, finops.ErrTooLarge) {' \
+	$'basis, err := finops.PriceBases(db, month)\n	if errors.Is(err, nil) {'
 # Invariant 122: the cache hit rate and the outcome by model.
 run_case $'cache: a call with no counts is read as zero cached' \
 	fail \
@@ -8482,6 +8482,613 @@ run_case $'charge pass: a reworded comment on the charge is not a fault' \
 	internal/finops/runs.go \
 	$'// A charge with no call of its own (a guardrail\'s) is the run\'s money' \
 	$'// A charge with no call of its own, such as a guardrail\'s, is the run\'s money'
+# ------------------------------------------- a run by component (invariant 123)
+run_case $'run cost: every run weighs the same' \
+	fail \
+	./internal/finops \
+	$'^TestComputeForAnAgentDayIsSplitAcrossItsRunsAndSumsExactly$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'weight: uint64(ms)}' \
+	$'weight: 1000 + 0*uint64(ms)}'
+run_case $'run cost: the remainder is lost' \
+	fail \
+	./internal/finops \
+	$'^TestComputeForAnAgentDayIsSplitAcrossItsRunsAndSumsExactly$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'out[0] += sign * int64(abs-given)' \
+	$'out[0] += sign * int64(abs-given) * 0'
+run_case $'run cost: the remainder goes to the shortest run' \
+	fail \
+	./internal/finops \
+	$'^TestComputeForAnAgentDayIsSplitAcrossItsRunsAndSumsExactly$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'out[0] += sign * int64(abs-given)' \
+	$'out[len(out)-1] += sign * int64(abs-given)'
+run_case $'run cost: a run keeps its time from outside the day' \
+	fail \
+	./internal/finops \
+	$'^TestARunAcrossMidnightAndARunOfOneCallAreSplitByTheirDaysOwnTime$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if from.Before(day) {' \
+	$'if from.Before(day) && false {'
+run_case $'run cost: a run of one call weighs nothing' \
+	fail \
+	./internal/finops \
+	$'^TestARunAcrossMidnightAndARunOfOneCallAreSplitByTheirDaysOwnTime$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if ms < 1000 {' \
+	$'if ms < 0 {'
+run_case $'run cost: time is counted in whole seconds' \
+	fail \
+	./internal/finops \
+	$'^TestARunsTimeIsItsCallsToTheMillisecondAndTiesAreSettledTheSameWay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'ms := to.Sub(from).Milliseconds()' \
+	$'ms := to.Sub(from).Milliseconds() / 1000 * 1000'
+run_case $'run cost: a charge with no call extends a run' \
+	fail \
+	./internal/finops \
+	$'^TestARunsTimeIsItsCallsToTheMillisecondAndTiesAreSettledTheSameWay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'run_id <> \'\' AND blocked=0 AND `+connectors.CallSQL+`' \
+	$'run_id <> \'\' AND blocked=0 AND (1 OR `+connectors.CallSQL+`)'
+run_case $'run cost: of two runs as long the later takes the remainder' \
+	fail \
+	./internal/finops \
+	$'^TestARunsTimeIsItsCallsToTheMillisecondAndTiesAreSettledTheSameWay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'return on[i].start.Before(on[j].start)' \
+	$'return on[j].start.Before(on[i].start)'
+run_case $'run cost: of two runs alike the last id takes the remainder' \
+	fail \
+	./internal/finops \
+	$'^TestARunsTimeIsItsCallsToTheMillisecondAndTiesAreSettledTheSameWay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'return on[i].run < on[j].run' \
+	$'return on[i].run > on[j].run'
+run_case $'run cost: a refused call gives a run time' \
+	fail \
+	./internal/finops \
+	$'^TestARefusedCallGivesNoTimeAndMidnightTakesNothingOfTheNextDay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'AND blocked=0 AND `+connectors.CallSQL+`' \
+	$'AND blocked<2 AND `+connectors.CallSQL+`'
+run_case $'run cost: a run ending at midnight takes of the next day' \
+	fail \
+	./internal/finops \
+	$'^TestARefusedCallGivesNoTimeAndMidnightTakesNothingOfTheNextDay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'(s.last.Equal(day) && s.first.Before(day))' \
+	$'(s.last.Equal(day) && s.first.Before(day) && false)'
+run_case $'run cost: a run whose only call is at midnight is in no day' \
+	fail \
+	./internal/finops \
+	$'^TestARefusedCallGivesNoTimeAndMidnightTakesNothingOfTheNextDay$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'(s.last.Equal(day) && s.first.Before(day))' \
+	$'(s.last.Equal(day) && !s.first.After(day))'
+run_case $'run cost: a fee and a tax are divided among runs' \
+	fail \
+	./internal/finops \
+	$'^TestTwoRowsOfOneDayAddUpCreditsComeOffAndAReImportChangesNothing$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'`(\'Usage\',\'Credit\',\'Adjustment\')`' \
+	$'`(\'Usage\',\'Credit\',\'Adjustment\',\'Purchase\',\'Tax\')`'
+run_case $'run cost: an adjustment is divided among no runs' \
+	fail \
+	./internal/finops \
+	$'^TestAnAdjustmentIsDividedAsUsageIs$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'`(\'Usage\',\'Credit\',\'Adjustment\')`' \
+	$'`(\'Usage\',\'Credit\')`'
+run_case $'run cost: a row with no agent tag is allocated' \
+	fail \
+	./internal/finops \
+	$'^TestAnUnmappedOrUntaggedRowIsInNoRunAndATagSpelledDifferentlyIsItsOwn$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'case k.agent == "":' \
+	$'case k.agent == "" && false:'
+run_case $'run cost: a call with no run id is a run' \
+	fail \
+	./internal/finops \
+	$'^TestADayWithCloudCostAndNoRunStaysUnallocated$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'SELECT agent, run_id, ts FROM ai_calls' \
+	$'SELECT agent, COALESCE(run_id,\'\'), ts FROM ai_calls' \
+	internal/finops/runcost.go \
+	$'WHERE run_id IS NOT NULL AND run_id <> \'\' AND ' \
+	$'WHERE '
+run_case $'run cost: an allocation past 64 bits wraps' \
+	fail \
+	./internal/finops \
+	$'^TestAnAmountThatDoesNotFitRefusesTheCloudPartAlone$' \
+	$'' \
+	internal/finops/runoutcomes.go \
+	$'\tif !ok {\n\t\ta.over = true' \
+	$'\tif !ok {\n\t\ta.over = false'
+run_case $'run cost: the amount that cannot be negated is divided' \
+	fail \
+	./internal/finops \
+	$'^TestAnAmountThatDoesNotFitRefusesTheCloudPartAlone$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'sum.over = sum.over || whole == math.MinInt64' \
+	$'sum.over = sum.over && whole == math.MinInt64'
+run_case $'run cost: another agent\'s amount refuses a run\'s page' \
+	fail \
+	./internal/finops \
+	$'^TestAnAmountThatDoesNotFitRefusesTheCloudPartAlone$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'allocateCloud(db, out.Agents)' \
+	$'allocateCloud(db, append(out.Agents[:0:0], "a1", "a2"))'
+run_case $'run cost: a month is divided among the runs of its first day' \
+	fail \
+	./internal/finops \
+	$'^TestABillRowLongerThanADayIsKeptWholeAndListedApart$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'\t\trow.Undivided = UndividedLong\n' \
+	$'\t\trow.Undivided = ""\n'
+run_case $'run cost: the billed amount is divided where an effective one is' \
+	fail \
+	./internal/finops \
+	$'^TestUsageUnderACommitmentIsDividedByItsEffectiveCostAndItsFeeIsNotCountedAgain$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'`COALESCE(split_microusd, billed_microusd)`' \
+	$'`billed_microusd`'
+run_case $'run cost: an effective cost is said to be the billed one' \
+	fail \
+	./internal/finops \
+	$'^TestUsageUnderACommitmentIsDividedByItsEffectiveCostAndItsFeeIsNotCountedAgain$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'\t\tif effective {\n\t\t\tsum.to(&m.Effective' \
+	$'\t\tif effective && false {\n\t\t\tsum.to(&m.Effective'
+run_case $'run cost: money of other categories is in no place' \
+	fail \
+	./internal/finops \
+	$'^TestEveryMappedMicroDollarIsInExactlyOnePlace$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'sum.to(&m.NotUsage, amount)' \
+	$'sum.to(&m.NotUsage, amount*0)'
+run_case $'run cost: money with no run is in no place' \
+	fail \
+	./internal/finops \
+	$'^TestEveryMappedMicroDollarIsInExactlyOnePlace$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'sum.to(&m.NoRun, amount)' \
+	$'sum.to(&m.NoRun, amount*0)'
+run_case $'run cost: an agent tag that begins a formula is an agent' \
+	fail \
+	./internal/finops \
+	$'^TestMappedMoneyWithNoUsableAgentAndOfOtherCategoriesIsCounted$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'unusable || plainname.Check("agent", agent, cloudMaxAgentBytes) != ""' \
+	$'unusable || plainname.Check("agent", agent, cloudMaxAgentBytes) == "x"'
+run_case $'run cost: the agent is read from the team tag' \
+	fail \
+	./internal/finops \
+	$'^TestAnUnmappedOrUntaggedRowIsInNoRunAndATagSpelledDifferentlyIsItsOwn$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'tagValue(rec[tagCol], conf.agentKeys, cloudMaxAgentBytes)' \
+	$'tagValue(rec[tagCol], conf.teamKeys, cloudMaxAgentBytes)'
+run_case $'run cost: a meter is not looked at' \
+	fail \
+	./internal/finops \
+	$'^TestAnUnmappedOrUntaggedRowIsInNoRunAndATagSpelledDifferentlyIsItsOwn$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'(r.meter == "" || matches(r.meter, meter))' \
+	$'(true || matches(r.meter, meter))'
+run_case $'run cost: a model service is a component' \
+	fail \
+	./internal/finops \
+	$'^TestAModelServiceIsNeverARunsComponent$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'if name != "" && c.models.has(service) {' \
+	$'if name == "x" && c.models.has(service) {'
+run_case $'run cost: a marketplace model is a component' \
+	fail \
+	./internal/finops \
+	$'^TestAModelServiceIsNeverARunsComponent$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'|| strings.HasSuffix(plain, bedrockEdition)' \
+	$'|| (false && strings.HasSuffix(plain, bedrockEdition))'
+run_case $'run cost: product_codes of the bill reader are not models' \
+	fail \
+	./internal/finops \
+	$'^TestAModelServiceIsNeverARunsComponent$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'append(slices.Clone(modelServices), codes...)' \
+	$'append(slices.Clone(modelServices), codes[:0]...)'
+run_case $'run cost: a one-letter prefix is a rule' \
+	fail \
+	./internal/finops \
+	$'^TestAComponentMapThatCountsMoneyTwiceIsRefusedWhenSavedAndWhenImported$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'const componentPrefixMin = 3' \
+	$'const componentPrefixMin = 0'
+run_case $'run cost: a second = is part of a name' \
+	fail \
+	./internal/finops \
+	$'^TestAComponentMapThatCountsMoneyTwiceIsRefusedWhenSavedAndWhenImported$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'if strings.Contains(match, "=") {' \
+	$'if strings.Contains(match, "=") && false {'
+run_case $'run cost: a repeated rule is let through' \
+	fail \
+	./internal/finops \
+	$'^TestAComponentMapThatCountsMoneyTwiceIsRefusedWhenSavedAndWhenImported$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'\t\tif seen[key] {\n\t\t\treturn nil, bad' \
+	$'\t\tif seen[key] && false {\n\t\t\treturn nil, bad'
+run_case $'run cost: the settings are not looked at when saved' \
+	fail \
+	./internal/finops \
+	$'^TestAComponentMapThatCountsMoneyTwiceIsRefusedWhenSavedAndWhenImported$' \
+	$'' \
+	internal/connectors/connectors.go \
+	$'if err := checkCloudSave(db, cfg); err != nil {' \
+	$'if err := checkCloudSave(db, cfg); err != nil && false {'
+run_case $'run cost: a new map does not reach the rows of a file that is gone' \
+	fail \
+	./internal/finops \
+	$'^TestAChangedMapReachesTheRowsOfAFileThatLeftTheFolder$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'WHERE connector=? AND component IS NOT `+now, connector)' \
+	$'WHERE connector=? AND 0 AND component IS NOT `+now, connector)'
+run_case $'run cost: a second import leaves a stored row without its agent' \
+	fail \
+	./internal/finops \
+	$'^TestAnImportGivesRowsStoredBeforeTheirAgentAndTheirAmount$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'agent=excluded.agent, sku_meter' \
+	$'agent=cloud_focus_rows.agent, sku_meter'
+run_case $'run cost: one period in two files is divided twice' \
+	fail \
+	./internal/finops \
+	$'^TestOnePeriodInTwoFilesIsNeverDivided$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'SET undivided=\'`+UndividedTwice+`\' WHERE' \
+	$'SET undivided=NULL WHERE'
+run_case $'run cost: an amount written otherwise hides the second delivery' \
+	fail \
+	./internal/finops \
+	$'^TestOnePeriodInTwoFilesIsNeverDivided$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'consumed_quantity, consumed_unit\n\t\tHAVING' \
+	$'consumed_quantity, consumed_unit, file_sha256\n\t\tHAVING'
+run_case $'run cost: a period stays marked after one delivery is taken away' \
+	fail \
+	./internal/finops \
+	$'^TestOnePeriodInTwoFilesIsNeverDivided$' \
+	$'' \
+	internal/connectors/cloudfocus.go \
+	$'SET undivided=NULL WHERE connector=? AND' \
+	$'SET undivided=NULL WHERE 0 AND connector=? AND'
+run_case $'run cost: the estimate is added to the measured total' \
+	fail \
+	./internal/finops \
+	$'^TestAnEstimateIsNeverInsideTheMeasuredTotal$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'sum.to(&out.Estimated, money.Micros(billed))' \
+	$'sum.to(&out.Estimated, money.Micros(billed))\n\t\t\tsum.to(&out.Measured, money.Micros(billed))'
+run_case $'run cost: the estimate is added to the figure with the allocated' \
+	fail \
+	./internal/finops \
+	$'^TestAnEstimateIsNeverInsideTheMeasuredTotal$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'\tout.WithAllocated = out.Measured\n' \
+	$'\tout.WithAllocated = out.Measured + out.Estimated\n'
+run_case $'run cost: money by kind is taken from a row that has none' \
+	fail \
+	./internal/finops \
+	$'^TestARunFromTheDefaultExportShowsItsTokensAndLeavesItsMoneyUnsplit$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if !in.Valid || !out.Valid || sum.over || whole != billed ||' \
+	$'if sum.over ||'
+run_case $'run cost: parts that miss the amount are shown' \
+	fail \
+	./internal/finops \
+	$'^TestARowWhosePartsDoNotHoldTogetherIsNotSplit$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'sum.over || whole != billed ||' \
+	$'sum.over || (false && whole != billed) ||'
+run_case $'run cost: parts that wrap to the amount are shown' \
+	fail \
+	./internal/finops \
+	$'^TestARowWhosePartsDoNotHoldTogetherIsNotSplit$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'!out.Valid || sum.over || whole' \
+	$'!out.Valid || (false && sum.over) || whole' \
+	internal/finops/runoutcomes.go \
+	$'\tsum, ok := t.Plus(m)\n\tif !ok {' \
+	$'\tsum, ok := *t+m, true\n\tif !ok {'
+run_case $'run cost: an hour larger than its write is taken from the rest' \
+	fail \
+	./internal/finops \
+	$'^TestARowWhosePartsDoNotHoldTogetherIsNotSplit$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'write1h.Int64 < 0 || write1h.Int64 > write.Int64 {' \
+	$'write1h.Int64 < 0 {'
+run_case $'run cost: tokens whose money is unknown are said to be covered' \
+	fail \
+	./internal/finops \
+	$'^TestAComponentSaysHowManyOfItsTokensItsMoneyCovers$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'\t\t\tif known {\n' \
+	$'\t\t\tif known || true {\n'
+run_case $'run cost: tool results cost more than the input' \
+	fail \
+	./internal/finops \
+	$'^TestToolResultsAreNeverMoreThanTheWholeInput$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'part := min(max(trTokens.Int64, 0), totalIn)' \
+	$'part := min(max(trTokens.Int64, 0), totalIn/2)'
+run_case $'run cost: a run\'s span is read as text' \
+	fail \
+	./internal/finops \
+	$'^TestARunsSpanIsItsCallsByTheirInstant$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'first.IsZero() || at.Before(first)' \
+	$'first.IsZero() || ts < out.First'
+run_case $'run cost: a run\'s page lists every agent\'s days' \
+	fail \
+	./internal/finops \
+	$'^TestARunPageListsOnlyItsOwnAgentsUnallocatedDays$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'allocateCloud(db, out.Agents)' \
+	$'allocateCloud(db, append(out.Agents[:0:0], "a1", "a2", "a3"))'
+run_case $'run page: money not known by kind is printed as zero' \
+	fail \
+	./internal/web \
+	$'^TestMoneyNotKnownByKindIsNeverPrintedAsZero$' \
+	$'' \
+	internal/web/practice.go \
+	$'componentCell{Text: "not split"}' \
+	$'componentCell{Text: cost.Exact()}'
+run_case $'run page: a partly known amount does not say what it covers' \
+	fail \
+	./internal/web \
+	$'^TestAMixedRunSaysHowManyTokensEachAmountCovers$' \
+	$'' \
+	internal/web/templates/ai_run.html \
+	$'<span class="sub wrap">{{.Cost.Covers}}</span>' \
+	$'<span class="sub"></span>'
+run_case $'run page: the fallback column is not said to be an estimate' \
+	fail \
+	./internal/web \
+	$'^TestTheRunPageLabelsWhatIsAnEstimate$' \
+	$'' \
+	internal/web/templates/ai_run.html \
+	$'>Fallback-priced estimate<' \
+	$'>Fallback-priced<'
+run_case $'run page: an unknown count reads as zero' \
+	fail \
+	./internal/web \
+	$'^TestTheRunPageLabelsWhatIsAnEstimate$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if trCount.Valid {' \
+	$'if trCount.Valid || true {'
+run_case $'run page: the unallocated days have no cap' \
+	fail \
+	./internal/web \
+	$'^TestTheRunsPageListsAHundredUnallocatedRowsAndTheRunPageTwenty$' \
+	$'' \
+	internal/web/practice.go \
+	$'unrunShown       = 20' \
+	$'unrunShown       = 2000'
+run_case $'runs page: the unallocated amounts are rounded' \
+	fail \
+	./internal/web \
+	$'^TestTheRunsPageShowsWhereEveryMappedAmountWent$' \
+	$'' \
+	internal/web/templates/ai_runs.html \
+	$'<td class="num">{{.Amount.Exact}}</td><td>{{.Day}}</td>' \
+	$'<td class="num">{{.Amount}}</td><td>{{.Day}}</td>'
+run_case $'runs page: the unallocated days come oldest first' \
+	fail \
+	./internal/web \
+	$'^TestTheRunsPageShowsWhereEveryMappedAmountWent$' \
+	$'' \
+	internal/web/practice.go \
+	$'return lines[i].Day > lines[j].Day' \
+	$'return lines[i].Day < lines[j].Day'
+run_case $'runs page: the money with no agent is not listed' \
+	fail \
+	./internal/web \
+	$'^TestTheRunsPageShowsWhereEveryMappedAmountWent$' \
+	$'' \
+	internal/web/templates/ai_runs.html \
+	$'{{.NoAgent.Exact}}' \
+	$''
+run_case $'runs page: a run of dots links into the path' \
+	fail \
+	./internal/web \
+	$'^TestARunOfDotsOpensItsPage$' \
+	$'' \
+	internal/finops/runs.go \
+	$'if r.RunID == "." || r.RunID == ".." {' \
+	$'if r.RunID == "x" {'
+run_case $'kpi targets: a direction is judged against a number again' \
+	fail \
+	./internal/finops \
+	$'^TestAMeasureWithNoNumericTargetIsNeitherMetNorBelow$' \
+	$'' \
+	internal/finops/kpi.go \
+	$'k.NoNumber, k.Meets = true, false' \
+	$'k.NoNumber = false'
+run_case $'kpi targets: a direction the library does not know' \
+	fail \
+	./internal/finops \
+	$'^TestEveryTargetWithNoNumberIsKnownAsOne$' \
+	$'' \
+	internal/finops/kpi.go \
+	$'"trending down": true, ' \
+	$''
+run_case $'kpi targets: the page sorts a direction with what is met' \
+	fail \
+	./internal/web \
+	$'^TestMeasuresWithNoNumericTargetAreSortedApart$' \
+	$'' \
+	internal/web/practice.go \
+	$'\t\t\t\tcase k.NoNumber:\n\t\t\t\t\treturn 2' \
+	$'\t\t\t\tcase k.NoNumber:\n\t\t\t\t\treturn 4'
+run_case $'kpi targets: the agents\' tool judges a direction' \
+	fail \
+	./tools/run \
+	$'^TestTheKPIsToolSaysNoNumericTargetWhereThereIsNone$' \
+	$'' \
+	tools/run/tools.go \
+	$'if k.NoNumber {' \
+	$'if k.NoNumber && false {'
+run_case $'sums: the runs\' amounts wrap' \
+	fail \
+	./internal/finops \
+	$'^TestTheRunsAndTheWarningsRefuseATotalPastSixtyFourBits$' \
+	$'' \
+	internal/finops/runs.go \
+	$'size.size(&moneySize, micros)' \
+	$'size.size(&moneySize, micros*0)'
+run_case $'sums: the runs\' tokens wrap' \
+	fail \
+	./internal/finops \
+	$'^TestTheRunsAndTheWarningsRefuseATotalPastSixtyFourBits$' \
+	$'' \
+	internal/finops/runs.go \
+	$'size.size(&tokenSize, tokens)' \
+	$'size.size(&tokenSize, tokens*0)'
+run_case $'sums: the warned calls wrap' \
+	fail \
+	./internal/finops \
+	$'^TestTheRunsAndTheWarningsRefuseATotalPastSixtyFourBits$' \
+	$'' \
+	internal/finops/ai.go \
+	$'size.size(&total, micros)' \
+	$'size.size(&total, micros*0)'
+run_case $'sums: a model\'s share wraps' \
+	fail \
+	./internal/finops \
+	$'^TestAModelsShareOfAVeryLargeRunIsNotWrapped$' \
+	$'' \
+	internal/finops/runs.go \
+	$'return partOf(part, 1000, whole)' \
+	$'return part * 1000 / whole'
+run_case $'sums: a credit hides what does not fit' \
+	fail \
+	./internal/finops \
+	$'^TestTheOutcomeTablesRefuseATotalPastSixtyFourBits$' \
+	$'' \
+	internal/finops/runoutcomes.go \
+	$'sum.size(&size, int64(r.cost))' \
+	$'sum.size(&size, int64(r.cost)*0)'
+run_case $'sums: a unit\'s spend wraps' \
+	fail \
+	./internal/finops \
+	$'^TestTheUnitsTotalsAreRefusedPastSixtyFourBits$' \
+	$'' \
+	internal/finops/outcomes.go \
+	$'size.size(&total, c)' \
+	$'size.size(&total, c*0)'
+run_case $'sums: the month\'s allocation wraps' \
+	fail \
+	./internal/finops \
+	$'^TestTheUnitsTotalsAreRefusedPastSixtyFourBits$' \
+	$'' \
+	internal/finops/allocation.go \
+	$'\t\tsize.size(&whole, v)\n\t\tdirect[src]' \
+	$'\t\tsize.size(&whole, v*0)\n\t\tdirect[src]'
+run_case $'sums: the AI desk\'s units wrap' \
+	fail \
+	./internal/finops \
+	$'^TestTheUnitsTotalsAreRefusedPastSixtyFourBits$' \
+	$'' \
+	internal/finops/ai.go \
+	$'size.size(&costSize, cents)' \
+	$'size.size(&costSize, cents*0)'
+run_case $'sums: an invoice wraps' \
+	fail \
+	./internal/finops \
+	$'^TestAnInvoiceAClosedMonthAndAnAnomalysSignalsRefuseWhatDoesNotFit$' \
+	$'' \
+	internal/finops/invoice.go \
+	$'size.size(&whole, v)' \
+	$'size.size(&whole, v*0)'
+run_case $'sums: a closed month wraps' \
+	fail \
+	./internal/finops \
+	$'^TestAnInvoiceAClosedMonthAndAnAnomalysSignalsRefuseWhatDoesNotFit$' \
+	$'' \
+	internal/finops/chargeback.go \
+	$'size.size(&whole, d)' \
+	$'size.size(&whole, d*0)'
+run_case $'sums: an anomaly\'s signals wrap' \
+	fail \
+	./internal/finops \
+	$'^TestAnInvoiceAClosedMonthAndAnAnomalysSignalsRefuseWhatDoesNotFit$' \
+	$'' \
+	internal/finops/spend_signals.go \
+	$'size.size(&whole, v)' \
+	$'size.size(&whole, v*0)'
+run_case $'sums: the packet leaves the desk\'s section out' \
+	fail \
+	./internal/deliver \
+	$'^TestTheAISpendSectionRefusesATotalItCannotAdd$' \
+	$'' \
+	internal/deliver/packet.go \
+	$'warn, err := finops.IdentityWarnings(db, month)\n\tif errors.Is(err, finops.ErrTooLarge) {' \
+	$'warn, err := finops.IdentityWarnings(db, month)\n\tif errors.Is(err, finops.ErrTooLarge) && false {'
+run_case $'sums: the store\'s own refusal is some other failure' \
+	fail \
+	./internal/finops \
+	$'^TestASumTheStoreRefusesIsTheSameRefusal$' \
+	$'' \
+	internal/finops/runcost.go \
+	$'if err != nil && strings.Contains(err.Error(), "integer overflow") {' \
+	$'if err != nil && strings.Contains(err.Error(), "no such") {'
 
 # The coverage-floor cases are not run_case mutations, take about a second,
 # and run once per teeth run: unsharded, or in shard 1.

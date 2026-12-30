@@ -129,3 +129,13 @@ func TestThePacketsSignalListsAreBoundedAndANewAgentCarriesItsVolume(t *testing.
 		t.Errorf("a new agent's line does not carry its calls and spend:\n%s", got)
 	}
 }
+
+func TestAnAnomalysSignalsThatDoNotFitAreSaidToBeRefused(t *testing.T) {
+	db, packet := signalsPacket(t)
+	if _, err := db.Exec(`UPDATE ai_calls SET billed_microusd=9223372036854775807 WHERE rowid IN (SELECT MIN(rowid) FROM ai_calls WHERE day='2026-12-10' GROUP BY agent)`); err != nil {
+		t.Fatal(err)
+	}
+	if got := packet(); !strings.Contains(got, "The gateway's signals for this anomaly (its calls on 2026-12-10)\n  refused, ") {
+		t.Errorf("the packet does not say the signals are refused:\n%s", got)
+	}
+}
