@@ -84,12 +84,12 @@ health path passed.
 ## Gates
 
 ```sh
-go test ./...                        # 2213 tests, 33 packages
-./scripts/gates-have-teeth.sh        # 1000 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
+go test ./...                        # 2215 tests, 33 packages
+./scripts/gates-have-teeth.sh        # 1001 cases; needs a clean tree; TEETH_SHARD=i/N runs one of N shards
 ./scripts/teeth-shards-cover-every-case.sh  # the shards partition the cases: none missing, none twice; with no N, also what ci.yml runs and the plan
 ./scripts/teeth-plan.sh 8 [LOG...]  # remake scripts/teeth-shard-plan.tsv from the seconds in green teeth logs (CI logs work)
 ./scripts/ci-required-checks-wait-for-every-job.sh  # gate and teeth wait for every job, and are red when one is not green
-./scripts/features-are-bound.sh      # 846 scenarios, both directions
+./scripts/features-are-bound.sh      # 847 scenarios, both directions
 ./scripts/roles-are-bound.sh         # internal/crew/roles.yaml against the code and the roster, both ways
 ./parity/gate-has-teeth.sh parity/captures/golden
 gofmt -l . && go vet ./...
