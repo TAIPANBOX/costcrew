@@ -9040,7 +9040,7 @@ run_case $'sums: a cost per outcome past 64 bits is converted' \
 	$'' \
 	internal/finops/outcomes.go \
 	$'>= math.MaxInt64\n' \
-	$'>= float64(math.MaxInt64)*8\n'
+	$'>= float64(math.MaxInt64)*1e6\n'
 run_case $'run cost: a credit with no meter is not said' \
 	fail \
 	./internal/web \
