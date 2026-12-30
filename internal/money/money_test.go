@@ -1,6 +1,7 @@
 package money
 
 import (
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -357,5 +358,28 @@ func TestAnAmountTooLargeToHoldIsRefusedNotWrapped(t *testing.T) {
 	}
 	if v, err := Parse("92233720368547758.07"); err != nil || int64(v) != 9223372036854775807 {
 		t.Errorf("Parse of the largest value = %d, %v; it fits and must be read", int64(v), err)
+	}
+}
+
+// Rounding to cents adds half a cent, and at the end of 64 bits that addition
+// wrapped, so an amount the console can hold printed as a negative one.
+func TestMicrosAtTheEndOfSixtyFourBitsRoundWithoutWrapping(t *testing.T) {
+	for _, c := range []struct {
+		m     Micros
+		cents Cents
+		text  string
+	}{
+		{math.MaxInt64, 922337203685478, "9223372036854.78"},
+		{math.MaxInt64 - 4999, 922337203685477, "9223372036854.77"},
+		{math.MaxInt64 - 5807, 922337203685477, "9223372036854.77"},
+		{math.MinInt64, -922337203685478, "-9223372036854.78"},
+		{-math.MaxInt64, -922337203685478, "-9223372036854.78"},
+	} {
+		if got := c.m.Cents(); got != c.cents {
+			t.Errorf("Micros(%d).Cents() = %d, want %d", int64(c.m), got, c.cents)
+		}
+		if got := c.m.String(); got != c.text {
+			t.Errorf("Micros(%d).String() = %q, want %q", int64(c.m), got, c.text)
+		}
 	}
 }

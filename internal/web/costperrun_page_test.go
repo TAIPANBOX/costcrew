@@ -105,7 +105,7 @@ func TestThePagesRefuseWithNoSuccessfulRun(t *testing.T) {
 	}, parityExport)
 	_, body, _ := h.get(t, "/kpis?period=2026-11")
 	kpi := reads(t, body, `id="kpi-cost-per-outcome"`, "</tr>")
-	says(t, "/kpis", kpi, "7 runs ended with an outcome this month and none of them", "cannot be computed")
+	says(t, "/kpis", kpi, "7 runs ended with an outcome this month and none of them", "no verdict: no data")
 	gone(t, "/kpis", body)
 	if strings.Contains(kpi, "per successful run") {
 		t.Errorf("a refusal carries a figure:\n%s", kpi)

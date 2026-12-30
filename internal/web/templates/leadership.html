@@ -20,6 +20,7 @@
          fault this page exists to refuse, just arrived at from the other
          side (a real move collapsed, not a refusal skipped). */}}
     {{if .HasDelta}}<div class="s">change: {{printf "%+.2f" .Delta}}{{if .Unit}} {{.Unit}}{{end}}</div>{{end}}{{if .NoDelta}}<div class="s">no change stated: {{.NoDelta}}</div>{{end}}{{if .LeftOut}}<div class="s">{{.LeftOut}}</div>{{end}}
+    <div class="s">target {{.Target}}: {{.Verdict}}</div>
   </div>
   {{end}}
 </div>

@@ -698,3 +698,5 @@ makes a silent pass easy, and one because a mutation that does not compile
 fails `go test` with the same exit code as a caught fault.
 
 A run by component (invariant 123) and targets with no number: 16 new test functions, 15 new teeth cases, 13 new scenarios. One new route, GET /ai/runs/{run}.
+
+The verdict of a measure (invariant 124), a cost per outcome and an amount at the end of 64 bits: 7 new test functions (2206 to 2213), 8 teeth cases net (992 to 1000: twelve added, four replaced by them), 4 new scenarios (842 to 846). No new route.

@@ -1498,8 +1498,8 @@ run_case 'the executive pack: show a refused KPI as zero' \
 	$'TestExecutiveSectionShowsARefusedKPIAsRefusedNeverZero' \
 	$'does not show cost-per-outcome as refused' \
 	internal/deliver/packet.go \
-	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n\tif f.Blocked != "" {\n\t\treturn fmt.Sprintf("%s: refused, %s\\n", f.Name, f.Blocked)\n\t}\n\tif !f.HasVal {\n\t\treturn "" // neither a value nor a refusal: nothing here to say, never invented\n\t}\n' \
-	$'func executiveFigureLine(f finops.ExecutiveFigure) string {\n'
+	$'\tif f.Blocked != "" {\n\t\treturn fmt.Sprintf("%s: refused, %s", f.Name, f.Blocked) + verdict\n\t}\n\tif !f.HasVal {\n\t\treturn "" // neither a value nor a refusal: nothing here to say, never invented\n\t}\n' \
+	$''
 # C5-SPEC.md section 4's own named mutant, "rank by current cost": the
 # optimizer's packet section ranks its recommendations by saving, and this
 # swaps the comparator to read Current (the resource's own size string,
@@ -8953,38 +8953,102 @@ run_case $'runs page: a run of dots links into the path' \
 	internal/finops/runs.go \
 	$'if r.RunID == "." || r.RunID == ".." {' \
 	$'if r.RunID == "x" {'
-run_case $'kpi targets: a direction is judged against a number again' \
+run_case $'kpi verdicts: a direction is judged against a number again' \
 	fail \
 	./internal/finops \
 	$'^TestAMeasureWithNoNumericTargetIsNeitherMetNorBelow$' \
 	$'' \
 	internal/finops/kpi.go \
-	$'k.NoNumber, k.Meets = true, false' \
-	$'k.NoNumber = false'
-run_case $'kpi targets: a direction the library does not know' \
+	$'case !statesNumber(k.Target):' \
+	$'case !statesNumber(k.Target) && false:'
+run_case $'kpi verdicts: a direction the library does not know reads missed' \
 	fail \
 	./internal/finops \
-	$'^TestEveryTargetWithNoNumberIsKnownAsOne$' \
+	$'^TestAMeasureHasThreeStatesAndTwoReasonsForNone$' \
 	$'' \
 	internal/finops/kpi.go \
-	$'"trending down": true, ' \
-	$''
-run_case $'kpi targets: the page sorts a direction with what is met' \
+	$'return strings.ContainsAny(target, "0123456789") || comparisonTargets[target]' \
+	$'return target != "trending up" && target != "trending down" && target != "as low as it goes"'
+run_case $'kpi verdicts: no data reads as missed' \
+	fail \
+	./internal/finops \
+	$'^TestAMeasureHasThreeStatesAndTwoReasonsForNone$' \
+	$'' \
+	internal/finops/kpi.go \
+	$'case !k.HasVal || k.Blocked != "":' \
+	$'case k.ID == "none":'
+run_case $'kpi verdicts: the floor at zero has none' \
+	fail \
+	./internal/finops \
+	$'^TestAFloorTargetAtZeroIsMet$' \
+	$'' \
+	internal/finops/kpi.go \
+	$'if k.AtFloor {' \
+	$'if k.AtFloor && false {'
+run_case $'kpi verdicts: an empty queue is met' \
+	fail \
+	./internal/finops \
+	$'^TestAFloorTargetAtZeroIsMet$' \
+	$'' \
+	internal/finops/kpi.go \
+	$'AtFloor: openMoney == 0 && unanswered == 0 && noticed > 0,' \
+	$'AtFloor: openMoney == 0 && unanswered >= 0 && noticed >= 0,'
+run_case $'kpi verdicts: the page sorts them another way' \
 	fail \
 	./internal/web \
 	$'^TestMeasuresWithNoNumericTargetAreSortedApart$' \
 	$'' \
 	internal/web/practice.go \
-	$'\t\t\t\tcase k.NoNumber:\n\t\t\t\t\treturn 2' \
-	$'\t\t\t\tcase k.NoNumber:\n\t\t\t\t\treturn 4'
-run_case $'kpi targets: the agents\' tool judges a direction' \
+	$'cmpInt(int(a.Verdict()), int(b.Verdict()))' \
+	$'cmpInt(int(a.Verdict())%3, int(b.Verdict())%3)'
+run_case $'kpi verdicts: the agents\' tool says its own words' \
 	fail \
 	./tools/run \
 	$'^TestTheKPIsToolSaysNoNumericTargetWhereThereIsNone$' \
 	$'' \
 	tools/run/tools.go \
-	$'if k.NoNumber {' \
-	$'if k.NoNumber && false {'
+	$'k.Name, k.ShownUnit(), k.Target, k.Verdict())' \
+	$'k.Name, k.ShownUnit(), k.Target, map[bool]string{true: "meets", false: "below"}[k.Meets])'
+run_case $'kpi verdicts: the leadership tile drops it' \
+	fail \
+	./internal/web \
+	$'^TestTheLeadershipPageSaysEachVerdict$' \
+	$'' \
+	internal/web/templates/leadership.html \
+	$'<div class="s">target {{.Target}}: {{.Verdict}}</div>' \
+	$''
+run_case $'kpi verdicts: the packet drops it' \
+	fail \
+	./internal/deliver \
+	$'^TestExecutiveSectionSaysEachVerdictInTheWordsOfThePage$' \
+	$'' \
+	internal/deliver/packet.go \
+	$'verdict := fmt.Sprintf(" [target %s, %s]\\n", f.Target, f.Verdict())' \
+	$'verdict := "\\n"'
+run_case $'sums: an amount at the end of 64 bits rounds to a negative one' \
+	fail \
+	./internal/money \
+	$'^TestMicrosAtTheEndOfSixtyFourBitsRoundWithoutWrapping$' \
+	$'' \
+	internal/money/money.go \
+	$'c := Cents((v + 5_000) / 10_000)' \
+	$'c := Cents((int64(v) + 5_000) / 10_000)'
+run_case $'sums: a cost per outcome past 64 bits is converted' \
+	fail \
+	./internal/finops \
+	$'^TestACostPerOutcomeTooLargeToHoldIsRefused$' \
+	$'' \
+	internal/finops/outcomes.go \
+	$'>= math.MaxInt64\n' \
+	$'>= float64(math.MaxInt64)*8\n'
+run_case $'run cost: a credit with no meter is not said' \
+	fail \
+	./internal/web \
+	$'^TestTheRunsPageShowsWhereEveryMappedAmountWent$' \
+	$'' \
+	internal/web/templates/ai_runs.html \
+	$'A credit row with no <code>SkuMeter</code>' \
+	$'A credit row'
 run_case $'sums: the runs\' amounts wrap' \
 	fail \
 	./internal/finops \

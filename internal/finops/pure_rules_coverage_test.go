@@ -133,8 +133,8 @@ func TestMethodFromMatchesIgnoringCaseAndRefusesAnythingElse(t *testing.T) {
 
 func TestKPICountsSplitsBlockedFromReportingAndCountsTheMeeting(t *testing.T) {
 	ks := []KPI{
-		{ID: "a", Meets: true},
-		{ID: "b", Meets: false},
+		{ID: "a", HasVal: true, Target: ">= 1", Meets: true},
+		{ID: "b", HasVal: true, Target: ">= 1", Meets: false},
 		{ID: "c", Blocked: "no data yet", Meets: true},
 		{ID: "d", Blocked: "no data yet"},
 	}

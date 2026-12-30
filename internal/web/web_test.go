@@ -1671,11 +1671,11 @@ func TestNotEveryKPIPasses(t *testing.T) {
 	var meets, below, blocked int
 	for _, r := range rows {
 		switch {
-		case strings.Contains(r[2], "cannot be computed"):
+		case strings.Contains(r[2], ">no verdict: no data<"):
 			blocked++
 		case strings.Contains(r[2], ">meets<"):
 			meets++
-		case strings.Contains(r[2], ">below<"):
+		case strings.Contains(r[2], ">misses<"):
 			below++
 		}
 	}
